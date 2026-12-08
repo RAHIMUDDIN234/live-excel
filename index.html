@@ -19,6 +19,8 @@
       overflow: hidden;
       background: #ffffff;
       font-family: Calibri, "Segoe UI", Arial, sans-serif;
+      -webkit-font-smoothing: subpixel-antialiased;
+      text-rendering: geometricPrecision;
       overscroll-behavior: none;
     }
     .app {
@@ -129,7 +131,6 @@
       left: 0;
       transform-origin: top left;
       display: inline-block;
-      will-change: transform;
     }
     table {
       border-collapse: collapse;
@@ -143,7 +144,7 @@
       vertical-align: middle;
       white-space: nowrap;
       overflow: hidden;
-      line-height: 1.2;
+      line-height: 1.22;
     }
     .empty {
       width: 100vw;
@@ -316,17 +317,75 @@
 
     function colNum(l) { let n = 0; for (let i = 0; i < l.length; i++) n = n * 26 + (l.charCodeAt(i) - 64); return n; }
 
+    function parseRange(ref) {
+      const parts = String(ref || "").split(":");
+      const m1 = parts[0]?.match(/^([A-Z]+)(\d+)$/i);
+      const m2 = (parts[1] || parts[0])?.match(/^([A-Z]+)(\d+)$/i);
+      if (!m1 || !m2) return null;
+      return {
+        c1: colNum(m1[1].toUpperCase()), r1: +m1[2],
+        c2: colNum(m2[1].toUpperCase()), r2: +m2[2]
+      };
+    }
+
+    function matchCfRule(rule, cell, text) {
+      const raw = cell?.value?.result !== undefined ? cell.value.result : cell?.value;
+      const num = typeof raw === "number" ? raw : parseFloat(String(text).replace(/,/g, ""));
+      const t = String(text || "").trim();
+      if (rule.type === "containsBlanks") return t === "";
+      if (rule.type === "notContainsBlanks") return t !== "";
+      if (rule.type === "containsText") return t.toLowerCase().includes(String(rule.text || "").toLowerCase());
+      if (rule.type === "notContainsText") return !t.toLowerCase().includes(String(rule.text || "").toLowerCase());
+      if (rule.type === "beginsWith") return t.toLowerCase().startsWith(String(rule.text || "").toLowerCase());
+      if (rule.type === "endsWith") return t.toLowerCase().endsWith(String(rule.text || "").toLowerCase());
+      if (rule.type === "cellIs" && Array.isArray(rule.formulae) && rule.formulae.length) {
+        const f1 = String(rule.formulae[0]).replace(/^"|"$/g, "");
+        const n1 = parseFloat(f1);
+        if (rule.operator === "equal") return (!isNaN(num) && !isNaN(n1)) ? num === n1 : t.toLowerCase() === f1.toLowerCase();
+        if (rule.operator === "notEqual") return (!isNaN(num) && !isNaN(n1)) ? num !== n1 : t.toLowerCase() !== f1.toLowerCase();
+        if (rule.operator === "greaterThan") return !isNaN(num) && !isNaN(n1) && num > n1;
+        if (rule.operator === "greaterThanOrEqual") return !isNaN(num) && !isNaN(n1) && num >= n1;
+        if (rule.operator === "lessThan") return !isNaN(num) && !isNaN(n1) && num < n1;
+        if (rule.operator === "lessThanOrEqual") return !isNaN(num) && !isNaN(n1) && num <= n1;
+        if (rule.operator === "between" && rule.formulae.length > 1) {
+          const n2 = parseFloat(String(rule.formulae[1]).replace(/^"|"$/g, ""));
+          return !isNaN(num) && !isNaN(n1) && !isNaN(n2) && num >= Math.min(n1, n2) && num <= Math.max(n1, n2);
+        }
+      }
+      return false;
+    }
+
+    function getCfStyle(ws, r, c, cell, text) {
+      const list = ws.conditionalFormattings;
+      if (!Array.isArray(list) || !list.length) return null;
+      let out = null;
+      for (const cf of list) {
+        const ranges = String(cf.ref || "").split(/\s+/).map(parseRange).filter(Boolean);
+        if (!ranges.some(rg => r >= rg.r1 && r <= rg.r2 && c >= rg.c1 && c <= rg.c2)) continue;
+        const rules = [...(cf.rules || [])].sort((a, b) => (a.priority || 99) - (b.priority || 99));
+        for (const rule of rules) {
+          if (rule.style && matchCfRule(rule, cell, text)) {
+            out = {
+              fill: rule.style.fill || out?.fill,
+              font: { ...(out?.font || {}), ...(rule.style.font || {}) }
+            };
+            if (rule.stopIfTrue) break;
+          }
+        }
+      }
+      return out;
+    }
+
     function buildModel(ws, palette) {
       let maxR = 0, maxC = 0;
       ws.eachRow({ includeEmpty: false }, (row, r) => {
         row.eachCell({ includeEmpty: false }, (cell, c) => {
           const hasText = cellText(cell).trim() !== "";
           const hasFill = cell.fill?.type === "pattern" && cell.fill.pattern !== "none" && resolveColor(cell.fill.fgColor, palette, true);
-          if (hasText) {
+          const hasBorder = cell.border && (cell.border.top?.style || cell.border.bottom?.style || cell.border.left?.style || cell.border.right?.style);
+          if (hasText || hasFill || hasBorder) {
             if (r > maxR) maxR = r;
             if (c > maxC) maxC = c;
-          } else if (hasFill && r > maxR) {
-            maxR = r;
           }
         });
       });
@@ -338,8 +397,10 @@
         const m1 = a?.match(/^([A-Z]+)(\d+)$/i), m2 = b?.match(/^([A-Z]+)(\d+)$/i);
         if (!m1 || !m2) continue;
         const sC = colNum(m1[1].toUpperCase()), sR = +m1[2];
-        if (sR > maxR || sC > maxC) continue;
-        const eC = Math.min(colNum(m2[1].toUpperCase()), maxC), eR = Math.min(+m2[2], maxR);
+        const eC = colNum(m2[1].toUpperCase()), eR = +m2[2];
+        if (sR > maxR && eR > maxR) continue;
+        if (eR > maxR) maxR = eR;
+        if (eC > maxC) maxC = eC;
         mStart[`${sR},${sC}`] = { rs: eR - sR + 1, cs: eC - sC + 1 };
         for (let r = sR; r <= eR; r++) for (let c = sC; c <= eC; c++) if (r !== sR || c !== sC) mSkip[`${r},${c}`] = true;
       }
@@ -370,9 +431,10 @@
           const cm = ws.getColumn(c);
           if (cm?.hidden || mSkip[`${r},${c}`]) continue;
           const cell = ws.getCell(r, c), text = cellText(cell), sp = mStart[`${r},${c}`] || { rs: 1, cs: 1 };
+          const cf = getCfStyle(ws, r, c, cell, text);
 
-          const fillObj = (cell.fill?.type ? cell.fill : null) || (ro?.fill?.type ? ro.fill : null) || (cm?.fill?.type ? cm.fill : null);
-          const fontObj = { ...(cm?.font || {}), ...(ro?.font || {}), ...(cell.font || {}) };
+          const fillObj = (cf?.fill?.type ? cf.fill : null) || (cell.fill?.type ? cell.fill : null) || (ro?.fill?.type ? ro.fill : null) || (cm?.fill?.type ? cm.fill : null);
+          const fontObj = { ...(cm?.font || {}), ...(ro?.font || {}), ...(cell.font || {}), ...(cf?.font || {}) };
           const alignObj = { ...(cm?.alignment || {}), ...(ro?.alignment || {}), ...(cell.alignment || {}) };
 
           let st = "", bg = null;
