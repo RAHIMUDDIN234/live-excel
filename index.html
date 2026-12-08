@@ -2,71 +2,78 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#15803d" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta name="theme-color" content="#ffffff" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <title>Barzel Live Excel</title>
   <link rel="manifest" href="manifest.json" />
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
   <style>
-    * { box-sizing: border-box; font-family: Calibri, "Segoe UI", Arial, sans-serif; }
-    body { margin: 0; padding: 8px; background: #eef2f6; color: #111827; }
-    .container { max-width: 1400px; margin: 0 auto; background: #fff; border-radius: 8px; padding: 10px; box-shadow: 0 2px 8px rgba(0,0,0,.06); }
-    .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
-    h1 { margin: 0; font-size: 1.1rem; font-weight: 700; color: #0f172a; }
-    .actions { display: flex; gap: 6px; flex-wrap: wrap; }
-    button { border: none; cursor: pointer; padding: 7px 12px; border-radius: 6px; font-weight: 600; font-size: 0.84rem; }
-    .btn-install { background: #0f172a; color: #fff; display: none; }
-    .btn-download { background: #15803d; color: #fff; }
-    .btn-refresh { background: #e2e8f0; color: #1e293b; }
-    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; align-items: center; }
-    #searchBox { flex: 1; min-width: 170px; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.86rem; outline: none; }
-    .status { font-size: 0.78rem; color: #475569; font-weight: 600; }
-    .status.live { color: #15803d; }
-    .status.error { color: #dc2626; }
-    .tabs { display: flex; gap: 4px; overflow-x: auto; margin-bottom: 6px; }
-    .tab { padding: 5px 11px; border: 1px solid #cbd5e1; background: #f8fafc; color: #334155; border-radius: 5px; font-size: 0.8rem; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #ffffff; font-family: Calibri, "Segoe UI", Arial, sans-serif; }
+    .screen { display: flex; flex-direction: column; width: 100vw; height: 100dvh; overflow: hidden; background: #ffffff; }
+    .viewer { flex: 1; width: 100%; height: 100%; overflow: auto; background: #ffffff; position: relative; -webkit-overflow-scrolling: touch; }
+    #sizer { position: relative; }
+    #scaler { transform-origin: top left; display: inline-block; }
+    table { border-collapse: collapse; font-size: 12.5px; width: max-content; background: #ffffff; }
+    td { border: 1px solid rgba(0, 0, 0, 0.12); padding: 3px 7px; vertical-align: middle; white-space: nowrap; }
+    .empty { width: 100vw; height: 100dvh; display: flex; align-items: center; justify-content: center; color: #475569; font-size: 14px; font-weight: 600; }
+
+    /* Bottom Excel-style Sheet Tabs (only shown if multiple sheets exist) */
+    .tabs { display: flex; gap: 2px; overflow-x: auto; padding: 2px 4px; background: #f1f5f9; border-top: 1px solid #cbd5e1; flex-shrink: 0; }
+    .tab { padding: 3px 10px; border: 1px solid #cbd5e1; background: #fff; color: #1e293b; border-radius: 3px; font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap; }
     .tab.active { background: #15803d; color: #fff; border-color: #15803d; }
-    .table-wrap { overflow: auto; max-height: 79vh; border: 1px solid #8c8c8c; background: #fff; }
-    table { border-collapse: collapse; font-size: 12.5px; width: max-content; min-width: 100%; }
-    td { border: 1px solid #d4d4d4; padding: 4px 8px; vertical-align: middle; white-space: nowrap; }
-    tbody tr:hover td { filter: brightness(0.97); }
-    .empty { padding: 28px 14px; text-align: center; color: #64748b; }
+
+    /* Tiny Floating Menu Button (doesn't block Excel display) */
+    .fab { position: fixed; right: 10px; bottom: 10px; z-index: 50; width: 34px; height: 34px; border-radius: 50%; border: none; background: rgba(15, 23, 42, 0.45); color: #fff; font-size: 16px; display: flex; align-items: center; justify-content: center; cursor: pointer; backdrop-filter: blur(4px); }
+    .fab:active { background: rgba(15, 23, 42, 0.85); }
+    .panel { position: fixed; left: 8px; right: 8px; bottom: 52px; z-index: 60; background: rgba(15, 23, 42, 0.94); color: #fff; padding: 8px; border-radius: 10px; display: none; flex-wrap: wrap; gap: 6px; align-items: center; box-shadow: 0 6px 20px rgba(0,0,0,0.28); }
+    .panel.open { display: flex; }
+    .panel input { flex: 1; min-width: 110px; height: 30px; padding: 0 8px; border: none; border-radius: 6px; font-size: 12.5px; outline: none; }
+    .pbtn { border: none; height: 30px; padding: 0 10px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; background: #15803d; color: #fff; }
+    .pbtn.sec { background: #334155; }
+    .pstat { font-size: 11px; color: #86efac; font-weight: 600; }
   </style>
 </head>
 <body>
-  <div class="container">
-    <div class="header">
-      <h1 id="appTitle">Live Excel Sheet</h1>
-      <div class="actions">
-        <button class="btn-install" id="installBtn" onclick="installApp()">Install App</button>
-        <button class="btn-refresh" onclick="loadData(false)">Refresh</button>
-        <button class="btn-download" onclick="downloadExcel()">Download Excel</button>
-      </div>
-    </div>
-    <div class="toolbar">
-      <input type="text" id="searchBox" placeholder="Search..." />
-      <span class="status" id="statusText">Syncing...</span>
+  <div class="screen">
+    <div class="viewer" id="viewer">
+      <div id="sizer"><div id="scaler"><div class="empty">Loading Excel...</div></div></div>
     </div>
     <div class="tabs" id="sheetTabs" style="display:none;"></div>
-    <div class="table-wrap" id="tableContainer"><div class="empty">Loading Excel sheet...</div></div>
+  </div>
+
+  <button class="fab" id="fabBtn" onclick="togglePanel()" title="Options">⋮</button>
+  <div class="panel" id="menuPanel">
+    <input type="text" id="searchBox" placeholder="Search..." />
+    <button class="pbtn" id="zoomBtn" onclick="cycleZoom()">Full Screen</button>
+    <button class="pbtn sec" onclick="loadData(false)">↻</button>
+    <button class="pbtn sec" onclick="downloadExcel()">⬇ Excel</button>
+    <span class="pstat" id="statusText">Live</span>
+    <button class="pbtn sec" onclick="togglePanel()">✕</button>
   </div>
 
   <script>
     const SHEET_ID = "1qQkAMy0KgTKnLVaYJ59D61mEqGpHjrJIy5pitXC5vuQ";
-    let models = [], activeIdx = 0, lastHtml = "", deferredPrompt = null;
+    let models = [], activeIdx = 0, lastHtml = "", zoomMode = "full";
 
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
-    window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); deferredPrompt = e; document.getElementById("installBtn").style.display = "inline-block"; });
-    window.addEventListener("appinstalled", () => { deferredPrompt = null; document.getElementById("installBtn").style.display = "none"; });
-    async function installApp() { if (!deferredPrompt) return; deferredPrompt.prompt(); await deferredPrompt.userChoice; deferredPrompt = null; document.getElementById("installBtn").style.display = "none"; }
+
+    function togglePanel() {
+      document.getElementById("menuPanel").classList.toggle("open");
+    }
 
     const THEME = ["FFFFFF","000000","E7E6E6","44546A","4472C4","ED7D31","A5A5A5","FFC000","5B9BD5","70AD47"];
     const INDEXED = ["#000000","#FFFFFF","#FF0000","#00FF00","#0000FF","#FFFF00","#FF00FF","#00FFFF","#000000","#FFFFFF","#FF0000","#00FF00","#0000FF","#FFFF00","#FF00FF","#00FFFF","#800000","#008000","#000080","#808000","#800080","#008080","#C0C0C0","#808080","#9999FF","#993366","#FFFFCC","#CCFFFF","#660066","#FF8080","#0066CC","#CCCCFF","#000080","#FF00FF","#FFFF00","#00FFFF","#800080","#800000","#008080","#0000FF","#00CCFF","#CCFFFF","#CCFFCC","#FFFF99","#99CCFF","#FF99CC","#CC99FF","#FFCC99","#3366FF","#33CCCC","#99CC00","#FFCC00","#FF9900","#FF6600","#666699","#969696","#003366","#339966","#003300","#333300","#993300","#993366","#333399","#333333"];
 
     function resolveColor(c) {
       if (!c) return null;
-      if (c.argb) { const a = String(c.argb).trim(); if (a.length === 8) return a.slice(0,2).toUpperCase() === "00" ? null : "#" + a.slice(2); if (a.length === 6) return "#" + a; }
+      if (c.argb) {
+        const a = String(c.argb).trim();
+        if (a.length === 8) return a.slice(0,2).toUpperCase() === "00" ? null : "#" + a.slice(2);
+        if (a.length === 6) return "#" + a;
+      }
       if (c.theme !== undefined && THEME[c.theme]) {
         const hex = THEME[c.theme], t = c.tint || 0;
         let r = parseInt(hex.slice(0,2),16), g = parseInt(hex.slice(2,4),16), b = parseInt(hex.slice(4,6),16);
@@ -83,7 +90,7 @@
     function borderCss(s) {
       if (!s || !s.style) return null;
       const m = { thin:"1px solid", hair:"1px solid", dotted:"1px dotted", dashed:"1px dashed", medium:"2px solid", thick:"3px solid", double:"3px double" };
-      return `${m[s.style] || "1px solid"} ${resolveColor(s.color) || "#000"}`;
+      return `${m[s.style] || "1px solid"} ${resolveColor(s.color) || "#000000"}`;
     }
 
     function esc(str, nl) {
@@ -168,18 +175,26 @@
           if (cm?.hidden || mSkip[`${r},${c}`]) continue;
           const cell = ws.getCell(r, c), text = cellText(cell), sp = mStart[`${r},${c}`] || { rs: 1, cs: 1 };
           let st = "";
-          if (cell.fill?.type === "pattern" && cell.fill.pattern !== "none") { const bg = resolveColor(cell.fill.fgColor); if (bg) st += `background:${bg};`; }
+          if (cell.fill?.type === "pattern" && cell.fill.pattern !== "none") {
+            const bg = resolveColor(cell.fill.fgColor);
+            if (bg) st += `background-color:${bg};`;
+          }
           if (cell.font) {
+            if (cell.font.name) st += `font-family:"${cell.font.name}",Calibri,Arial,sans-serif;`;
             if (cell.font.bold) st += "font-weight:700;";
             if (cell.font.italic) st += "font-style:italic;";
             if (cell.font.underline) st += "text-decoration:underline;";
             if (cell.font.strike) st += "text-decoration:line-through;";
-            if (cell.font.size) st += `font-size:${Math.min(Math.max(cell.font.size, 10), 22)}px;`;
-            const fg = resolveColor(cell.font.color); if (fg) st += `color:${fg};`;
+            if (cell.font.size) st += `font-size:${Math.min(Math.max(cell.font.size, 9), 26)}px;`;
+            const fg = resolveColor(cell.font.color);
+            if (fg) st += `color:${fg};`;
           }
           if (cell.border) {
             const bt = borderCss(cell.border.top), bb = borderCss(cell.border.bottom), bl = borderCss(cell.border.left), br = borderCss(cell.border.right);
-            if (bt) st += `border-top:${bt};`; if (bb) st += `border-bottom:${bb};`; if (bl) st += `border-left:${bl};`; if (br) st += `border-right:${br};`;
+            if (bt) st += `border-top:${bt};`;
+            if (bb) st += `border-bottom:${bb};`;
+            if (bl) st += `border-left:${bl};`;
+            if (br) st += `border-right:${br};`;
           }
           const wrap = Boolean(cell.alignment?.wrapText || text.includes("\n"));
           if (cell.alignment?.horizontal) st += `text-align:${cell.alignment.horizontal};`;
@@ -190,17 +205,52 @@
             if (sp.cs > 2) st += "text-align:center;";
             else if (/^-?\d+(\.\d+)?$/.test(tr.replace(/,/g, ""))) st += (c === 1 && tr.length <= 4) ? "text-align:center;" : "text-align:right;";
           }
-          if (cm?.width && sp.cs === 1) st += `min-width:${Math.min(Math.max(Math.round(cm.width * 7.5), 40), 280)}px;`;
+          if (cm?.width && sp.cs === 1) st += `min-width:${Math.min(Math.max(Math.round(cm.width * 7.5), 34), 280)}px;`;
           cells.push({ text, rs: sp.rs, cs: sp.cs, st, wrap });
         }
-        rows.push({ h: ro?.height ? `height:${Math.round(ro.height * 1.3)}px;` : "", cells });
+        rows.push({ h: ro?.height ? `height:${Math.round(ro.height * 1.25)}px;` : "", cells });
       }
       return { name: ws.name, rows, headEnd };
     }
 
+    function applyScale() {
+      const viewer = document.getElementById("viewer");
+      const sizer = document.getElementById("sizer");
+      const scaler = document.getElementById("scaler");
+      const tbl = scaler.querySelector("table");
+      if (!tbl) return;
+
+      scaler.style.transform = "none";
+      const tw = tbl.offsetWidth;
+      const th = tbl.offsetHeight;
+      const vw = viewer.clientWidth;
+      const vh = viewer.clientHeight;
+      if (!tw || !th || !vw || !vh) return;
+
+      let s = 1;
+      if (zoomMode === "full") s = Math.min(vw / tw, vh / th);
+      else if (zoomMode === "fit") s = vw / tw;
+
+      const sw = Math.floor(tw * s);
+      const sh = Math.floor(th * s);
+      scaler.style.transform = `scale(${s})`;
+      sizer.style.width = sw + "px";
+      sizer.style.height = sh + "px";
+      sizer.style.marginLeft = sw < vw ? Math.floor((vw - sw) / 2) + "px" : "0px";
+      sizer.style.marginTop = sh < vh ? Math.floor((vh - sh) / 2) + "px" : "0px";
+    }
+
+    function cycleZoom() {
+      const btn = document.getElementById("zoomBtn");
+      if (zoomMode === "full") { zoomMode = "fit"; btn.textContent = "Fit Width"; }
+      else if (zoomMode === "fit") { zoomMode = "100"; btn.textContent = "100%"; }
+      else { zoomMode = "full"; btn.textContent = "Full Screen"; }
+      applyScale();
+    }
+
     function render() {
-      const box = document.getElementById("tableContainer"), m = models[activeIdx];
-      if (!m?.rows?.length) { box.innerHTML = '<div class="empty">No data found.</div>'; return; }
+      const scaler = document.getElementById("scaler"), viewer = document.getElementById("viewer"), m = models[activeIdx];
+      if (!m?.rows?.length) { scaler.innerHTML = '<div class="empty">No data found.</div>'; return; }
       const q = document.getElementById("searchBox").value.toLowerCase().trim();
       let html = "<table><tbody>";
       m.rows.forEach((r, i) => {
@@ -211,14 +261,20 @@
       });
       html += "</tbody></table>";
       if (html !== lastHtml) {
-        const st = box.scrollTop, sl = box.scrollLeft;
-        box.innerHTML = html; box.scrollTop = st; box.scrollLeft = sl; lastHtml = html;
+        const st = viewer.scrollTop, sl = viewer.scrollLeft;
+        scaler.innerHTML = html;
+        lastHtml = html;
+        applyScale();
+        viewer.scrollTop = st;
+        viewer.scrollLeft = sl;
+      } else {
+        applyScale();
       }
     }
 
     async function loadData(silent) {
       const st = document.getElementById("statusText");
-      if (!silent) { st.className = "status"; st.textContent = "Syncing..."; }
+      if (!silent) st.textContent = "Syncing...";
       try {
         const res = await fetch(`https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=xlsx&_cb=${Date.now()}`, { cache: "no-store" });
         if (!res.ok) throw 0;
@@ -237,15 +293,15 @@
         tabs.style.display = models.length > 1 ? "flex" : "none";
         tabs.innerHTML = models.map((x, i) => `<button class="tab ${i===activeIdx?"active":""}" onclick="activeIdx=${i};lastHtml='';render();loadData(true);">${esc(x.name, false)}</button>`).join("");
         render();
-        st.className = "status live";
-        st.textContent = "Live • " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        st.textContent = "Live";
       } catch (e) {
-        if (!models.length) { st.className = "status error"; st.textContent = "Offline"; }
+        if (!models.length) st.textContent = "Offline";
       }
     }
 
     function downloadExcel() { window.location.href = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=xlsx`; }
     document.getElementById("searchBox").addEventListener("input", () => { lastHtml = ""; render(); });
+    window.addEventListener("resize", applyScale);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) loadData(true); });
     loadData(false);
     setInterval(() => loadData(true), 10000);
