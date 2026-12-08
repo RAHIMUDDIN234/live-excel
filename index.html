@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta name="theme-color" content="#15803d" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -11,24 +11,146 @@
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
   <style>
     * { box-sizing: border-box; }
-    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #ffffff; font-family: Calibri, "Segoe UI", Arial, sans-serif; }
-    .app { display: flex; flex-direction: column; width: 100vw; height: 100dvh; overflow: hidden; background: #ffffff; }
-    .topbar { display: flex; align-items: center; gap: 5px; padding: 5px 6px; background: #15803d; color: #fff; min-height: 38px; flex-shrink: 0; }
-    #searchBox { flex: 1; min-width: 80px; height: 28px; padding: 0 9px; border: none; border-radius: 5px; font-size: 12.5px; outline: none; background: #ffffff; color: #111827; }
-    .status { font-size: 11px; font-weight: 700; color: #dcfce7; white-space: nowrap; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #ffffff;
+      font-family: Calibri, "Segoe UI", Arial, sans-serif;
+      overscroll-behavior: none;
+    }
+    .app {
+      display: flex;
+      flex-direction: column;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background: #ffffff;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 6px;
+      background: #15803d;
+      color: #fff;
+      min-height: 38px;
+      flex-shrink: 0;
+      touch-action: none;
+      user-select: none;
+      z-index: 20;
+    }
+    #searchBox {
+      flex: 1;
+      min-width: 80px;
+      height: 28px;
+      padding: 0 9px;
+      border: none;
+      border-radius: 5px;
+      font-size: 13px;
+      outline: none;
+      background: #ffffff;
+      color: #111827;
+      touch-action: manipulation;
+    }
+    .status {
+      font-size: 11px;
+      font-weight: 700;
+      color: #dcfce7;
+      white-space: nowrap;
+    }
     .status.error { color: #fecaca; }
-    .btn { border: none; cursor: pointer; height: 28px; padding: 0 8px; border-radius: 5px; font-size: 11.5px; font-weight: 700; background: rgba(255,255,255,0.2); color: #fff; white-space: nowrap; }
-    .btn:active { background: rgba(255,255,255,0.35); }
-    .tabs { display: flex; gap: 4px; overflow-x: auto; padding: 3px 6px; background: #f1f5f9; border-bottom: 1px solid #cbd5e1; flex-shrink: 0; }
-    .tab { padding: 3px 10px; border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 4px; font-size: 11.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
-    .tab.active { background: #15803d; color: #fff; border-color: #15803d; }
-    .viewer { flex: 1; width: 100%; overflow-y: auto; overflow-x: hidden; background: #ffffff; position: relative; -webkit-overflow-scrolling: touch; }
-    .viewer.allow-x { overflow-x: auto; }
-    #sizer { position: relative; overflow: hidden; margin: 0; }
-    #scaler { position: absolute; top: 0; left: 0; transform-origin: top left; display: inline-block; }
-    table { border-collapse: collapse; font-size: 12.5px; width: max-content; background: #ffffff; }
-    td { padding: 3px 6px; vertical-align: middle; white-space: nowrap; }
-    .empty { width: 100vw; padding: 40px 12px; text-align: center; color: #64748b; font-size: 13.5px; font-weight: 600; }
+    .btn {
+      border: none;
+      cursor: pointer;
+      height: 28px;
+      padding: 0 8px;
+      border-radius: 5px;
+      font-size: 11.5px;
+      font-weight: 700;
+      background: rgba(255, 255, 255, 0.22);
+      color: #fff;
+      white-space: nowrap;
+      touch-action: manipulation;
+    }
+    .btn:active { background: rgba(255, 255, 255, 0.36); }
+    .tabs {
+      display: flex;
+      gap: 4px;
+      overflow-x: auto;
+      padding: 3px 6px;
+      background: #f1f5f9;
+      border-bottom: 1px solid #cbd5e1;
+      flex-shrink: 0;
+      touch-action: pan-x;
+      user-select: none;
+      z-index: 20;
+    }
+    .tab {
+      padding: 3px 10px;
+      border: 1px solid #cbd5e1;
+      background: #fff;
+      color: #334155;
+      border-radius: 4px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .tab.active {
+      background: #15803d;
+      color: #fff;
+      border-color: #15803d;
+    }
+    .viewer {
+      flex: 1;
+      width: 100%;
+      overflow-y: auto;
+      overflow-x: hidden;
+      background: #ffffff;
+      position: relative;
+      -webkit-overflow-scrolling: touch;
+      touch-action: pan-y;
+    }
+    .viewer.zoomed {
+      overflow: auto;
+      touch-action: pan-x pan-y;
+    }
+    #sizer {
+      position: relative;
+      overflow: hidden;
+      margin: 0;
+    }
+    #scaler {
+      position: absolute;
+      top: 0;
+      left: 0;
+      transform-origin: top left;
+      display: inline-block;
+      will-change: transform;
+    }
+    table {
+      border-collapse: collapse;
+      table-layout: fixed;
+      font-size: 14.66px;
+      background: #ffffff;
+    }
+    td {
+      padding: 2px 5px;
+      vertical-align: bottom;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .empty {
+      width: 100vw;
+      padding: 40px 12px;
+      text-align: center;
+      color: #64748b;
+      font-size: 13.5px;
+      font-weight: 600;
+    }
   </style>
 </head>
 <body>
@@ -36,7 +158,7 @@
     <div class="topbar">
       <input type="text" id="searchBox" placeholder="Search..." />
       <span class="status" id="statusText">Sync...</span>
-      <button class="btn" id="zoomBtn" onclick="cycleZoom()">Fit</button>
+      <button class="btn" id="zoomBtn" onclick="toggleZoom()">100%</button>
       <button class="btn" onclick="loadData(false)" title="Refresh">↻</button>
       <button class="btn" onclick="downloadExcel()" title="Download Excel">⬇</button>
     </div>
@@ -48,7 +170,8 @@
 
   <script>
     const SHEET_ID = "1qQkAMy0KgTKnLVaYJ59D61mEqGpHjrJIy5pitXC5vuQ";
-    let models = [], activeIdx = 0, lastHtml = "", zoomMode = "fit";
+    let models = [], activeIdx = 0, lastHtml = "";
+    let userZoom = 1, baseScale = 1, tableW = 0, tableH = 0;
 
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
 
@@ -140,6 +263,28 @@
       return typeof v === "number" ? fmtNum(v, fmt) : String(v);
     }
 
+    function renderRichHtml(cell, palette, wrap) {
+      const v = cell?.value;
+      if (v && typeof v === "object" && Array.isArray(v.richText)) {
+        return v.richText.map(part => {
+          let s = "";
+          const f = part.font;
+          if (f) {
+            if (f.bold) s += "font-weight:700;";
+            if (f.italic) s += "font-style:italic;";
+            if (f.underline) s += "text-decoration:underline;";
+            if (f.strike) s += "text-decoration:line-through;";
+            if (f.size) s += `font-size:${Math.round(f.size * 1.333)}px;`;
+            const c = resolveColor(f.color, palette);
+            if (c) s += `color:${c};`;
+          }
+          const t = esc(part.text || "", wrap);
+          return s ? `<span style="${s}">${t}</span>` : t;
+        }).join("");
+      }
+      return esc(cellText(cell), wrap);
+    }
+
     function colNum(l) { let n = 0; for (let i = 0; i < l.length; i++) n = n * 26 + (l.charCodeAt(i) - 64); return n; }
 
     function buildModel(ws, palette) {
@@ -175,6 +320,15 @@
         if (txt.includes("NAME") || txt.includes("S.NO") || txt.includes("SL")) { headEnd = r - 1; break; }
       }
 
+      const colWidths = [];
+      for (let c = 1; c <= maxC; c++) {
+        const cm = ws.getColumn(c);
+        if (cm?.hidden) continue;
+        const w = cm?.width ? Math.round(cm.width * 7.5 + 6) : 68;
+        colWidths.push(Math.max(w, 24));
+      }
+      const totalWidth = colWidths.reduce((a, b) => a + b, 0);
+
       const showGrid = ws.views?.[0]?.showGridLines !== false;
       const rows = [];
       for (let r = 1; r <= maxR; r++) {
@@ -187,7 +341,7 @@
           const cell = ws.getCell(r, c), text = cellText(cell), sp = mStart[`${r},${c}`] || { rs: 1, cs: 1 };
           let st = "", bg = null;
           if (cell.fill?.type === "pattern" && cell.fill.pattern !== "none") {
-            bg = resolveColor(cell.fill.fgColor, palette);
+            bg = resolveColor(cell.fill.fgColor, palette) || resolveColor(cell.fill.bgColor, palette);
             if (bg) st += `background-color:${bg};`;
           }
           if (cell.font) {
@@ -196,7 +350,7 @@
             if (cell.font.italic) st += "font-style:italic;";
             if (cell.font.underline) st += "text-decoration:underline;";
             if (cell.font.strike) st += "text-decoration:line-through;";
-            if (cell.font.size) st += `font-size:${Math.round(cell.font.size * 1.33)}px;`;
+            if (cell.font.size) st += `font-size:${Math.round(cell.font.size * 1.333)}px;`;
             const fg = resolveColor(cell.font.color, palette);
             if (fg) st += `color:${fg};`;
           }
@@ -204,82 +358,156 @@
           const bb = borderCss(cell.border?.bottom, palette);
           const bl = borderCss(cell.border?.left, palette);
           const br = borderCss(cell.border?.right, palette);
-          const grid = (showGrid && !bg) ? "1px solid #e2e8f0" : "none";
+          const grid = (showGrid && !bg) ? "1px solid #d9d9d9" : "none";
           st += `border-top:${bt || grid};border-bottom:${bb || grid};border-left:${bl || grid};border-right:${br || grid};`;
 
           const wrap = Boolean(cell.alignment?.wrapText || text.includes("\n"));
           if (cell.alignment?.horizontal) st += `text-align:${cell.alignment.horizontal};`;
           if (cell.alignment?.vertical) st += `vertical-align:${cell.alignment.vertical};`;
-          if (wrap) st += "white-space:pre-wrap;";
+          if (wrap) st += "white-space:pre-wrap;word-break:break-word;";
           if (!st.includes("text-align:")) {
             const v = cell.value?.result !== undefined ? cell.value.result : cell.value;
             if (typeof v === "number" || v instanceof Date) st += "text-align:right;";
             else if (typeof v === "boolean") st += "text-align:center;";
           }
-          if (cm?.width && sp.cs === 1) st += `width:${Math.round(cm.width * 7.2)}px;`;
-          cells.push({ text, rs: sp.rs, cs: sp.cs, st, wrap });
+          cells.push({ html: renderRichHtml(cell, palette, wrap), text, rs: sp.rs, cs: sp.cs, st });
         }
-        rows.push({ h: ro?.height ? `height:${Math.round(ro.height * 1.33)}px;` : "", cells });
+        const rowH = ro?.height ? Math.round(ro.height * 1.333) : 21;
+        rows.push({ h: `height:${rowH}px;`, cells });
       }
-      return { name: ws.name, rows, headEnd };
+      return { name: ws.name, rows, headEnd, colWidths, totalWidth };
     }
 
-    function applyScale() {
+    function applyZoom(anchor) {
       const viewer = document.getElementById("viewer");
       const sizer = document.getElementById("sizer");
       const scaler = document.getElementById("scaler");
       const tbl = scaler.querySelector("table");
       if (!tbl) return;
 
-      scaler.style.transform = "none";
-      const tw = tbl.offsetWidth;
-      const th = tbl.offsetHeight;
+      if (!tableW || !tableH) {
+        scaler.style.transform = "none";
+        tableW = tbl.offsetWidth;
+        tableH = tbl.offsetHeight;
+      }
       const vw = viewer.clientWidth;
-      const vh = viewer.clientHeight;
-      if (!tw || !th || !vw || !vh) return;
+      if (!tableW || !tableH || !vw) return;
 
-      let s = 1;
-      if (zoomMode === "fit") s = vw / tw;
-      else if (zoomMode === "full") s = Math.min(vw / tw, vh / th);
+      baseScale = vw / tableW;
+      const s = baseScale * userZoom;
+      const sw = userZoom <= 1.001 ? vw : Math.round(tableW * s);
+      const sh = Math.round(tableH * s);
 
-      const sw = Math.floor(tw * s);
-      const sh = Math.floor(th * s);
       scaler.style.transform = `scale(${s})`;
       sizer.style.width = sw + "px";
       sizer.style.height = sh + "px";
-      sizer.style.marginLeft = sw < vw ? Math.floor((vw - sw) / 2) + "px" : "0px";
 
-      if (zoomMode === "100" && sw > vw) viewer.classList.add("allow-x");
-      else { viewer.classList.remove("allow-x"); viewer.scrollLeft = 0; }
+      if (userZoom > 1.01) {
+        viewer.classList.add("zoomed");
+        if (anchor) {
+          viewer.scrollLeft = Math.max(0, anchor.contentX * anchor.ratio - anchor.viewX);
+          viewer.scrollTop = Math.max(0, anchor.contentY * anchor.ratio - anchor.viewY);
+        }
+      } else {
+        userZoom = 1;
+        viewer.classList.remove("zoomed");
+        viewer.scrollLeft = 0;
+      }
+
+      document.getElementById("zoomBtn").textContent = Math.round(userZoom * 100) + "%";
     }
 
-    function cycleZoom() {
-      const btn = document.getElementById("zoomBtn");
-      if (zoomMode === "fit") { zoomMode = "full"; btn.textContent = "Full"; }
-      else if (zoomMode === "full") { zoomMode = "100"; btn.textContent = "100%"; }
-      else { zoomMode = "fit"; btn.textContent = "Fit"; }
-      applyScale();
+    function toggleZoom() {
+      const viewer = document.getElementById("viewer");
+      const vw = viewer.clientWidth;
+      const vh = viewer.clientHeight;
+      const prevZoom = userZoom;
+      userZoom = userZoom < 1.8 ? 2 : 1;
+      const ratio = userZoom / prevZoom;
+      applyZoom({
+        contentX: viewer.scrollLeft + vw / 2,
+        contentY: viewer.scrollTop + vh / 2,
+        viewX: vw / 2,
+        viewY: vh / 2,
+        ratio
+      });
     }
+
+    // Two-finger Pinch-to-Zoom ONLY on the Excel viewer (topbar/search never zoom)
+    (function setupPinchZoom() {
+      const viewer = document.getElementById("viewer");
+      let pinching = false, startDist = 0, startZoom = 1;
+
+      function dist(t1, t2) {
+        return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+      }
+
+      viewer.addEventListener("touchstart", e => {
+        if (e.touches.length === 2) {
+          e.preventDefault();
+          pinching = true;
+          startDist = dist(e.touches[0], e.touches[1]);
+          startZoom = userZoom;
+        }
+      }, { passive: false });
+
+      viewer.addEventListener("touchmove", e => {
+        if (!pinching || e.touches.length !== 2) return;
+        e.preventDefault();
+        const currDist = dist(e.touches[0], e.touches[1]);
+        if (!startDist) return;
+        const nextZoom = Math.min(5, Math.max(1, startZoom * (currDist / startDist)));
+        const prevZoom = userZoom;
+        if (Math.abs(nextZoom - prevZoom) < 0.005) return;
+
+        const rect = viewer.getBoundingClientRect();
+        const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        const viewX = midX - rect.left;
+        const viewY = midY - rect.top;
+
+        userZoom = nextZoom;
+        applyZoom({
+          contentX: viewer.scrollLeft + viewX,
+          contentY: viewer.scrollTop + viewY,
+          viewX,
+          viewY,
+          ratio: nextZoom / prevZoom
+        });
+      }, { passive: false });
+
+      viewer.addEventListener("touchend", e => {
+        if (e.touches.length < 2) pinching = false;
+      });
+      viewer.addEventListener("touchcancel", () => { pinching = false; });
+    })();
 
     function render() {
       const scaler = document.getElementById("scaler"), viewer = document.getElementById("viewer"), m = models[activeIdx];
       if (!m?.rows?.length) { scaler.innerHTML = '<div class="empty">No data found.</div>'; return; }
       const q = document.getElementById("searchBox").value.toLowerCase().trim();
-      let html = "<table><tbody>";
+      const cols = m.colWidths.map(w => `<col style="width:${w}px;">`).join("");
+      let html = `<table style="width:${m.totalWidth}px;"><colgroup>${cols}</colgroup><tbody>`;
       m.rows.forEach((r, i) => {
         if (i > m.headEnd && q && !r.cells.some(c => c.text.toLowerCase().includes(q))) return;
         html += `<tr${r.h ? ` style="${r.h}"` : ""}>`;
-        for (const c of r.cells) html += `<td${c.rs>1?` rowspan="${c.rs}"`:""}${c.cs>1?` colspan="${c.cs}"`:""}${c.st?` style="${c.st}"`:""}>${esc(c.text, c.wrap)}</td>`;
+        for (const c of r.cells) html += `<td${c.rs>1?` rowspan="${c.rs}"`:""}${c.cs>1?` colspan="${c.cs}"`:""}${c.st?` style="${c.st}"`:""}>${c.html}</td>`;
         html += "</tr>";
       });
       html += "</tbody></table>";
       if (html !== lastHtml) {
-        const st = viewer.scrollTop;
+        const st = viewer.scrollTop, sl = viewer.scrollLeft;
         scaler.innerHTML = html;
         lastHtml = html;
-        requestAnimationFrame(() => { applyScale(); viewer.scrollTop = st; });
+        tableW = 0;
+        tableH = 0;
+        requestAnimationFrame(() => {
+          applyZoom(null);
+          viewer.scrollTop = st;
+          if (userZoom > 1.01) viewer.scrollLeft = sl;
+        });
       } else {
-        requestAnimationFrame(applyScale);
+        requestAnimationFrame(() => applyZoom(null));
       }
     }
 
@@ -303,7 +531,7 @@
         if (activeIdx >= models.length) activeIdx = 0;
         const tabs = document.getElementById("sheetTabs");
         tabs.style.display = models.length > 1 ? "flex" : "none";
-        tabs.innerHTML = models.map((x, i) => `<button class="tab ${i===activeIdx?"active":""}" onclick="activeIdx=${i};lastHtml='';render();loadData(true);">${esc(x.name, false)}</button>`).join("");
+        tabs.innerHTML = models.map((x, i) => `<button class="tab ${i===activeIdx?"active":""}" onclick="activeIdx=${i};userZoom=1;lastHtml='';render();loadData(true);">${esc(x.name, false)}</button>`).join("");
         render();
         st.className = "status";
         st.textContent = "Live";
@@ -314,7 +542,7 @@
 
     function downloadExcel() { window.location.href = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=xlsx`; }
     document.getElementById("searchBox").addEventListener("input", () => { lastHtml = ""; render(); });
-    window.addEventListener("resize", applyScale);
+    window.addEventListener("resize", () => { tableW = 0; tableH = 0; applyZoom(null); });
     document.addEventListener("visibilitychange", () => { if (!document.hidden) loadData(true); });
     loadData(false);
     setInterval(() => loadData(true), 10000);
