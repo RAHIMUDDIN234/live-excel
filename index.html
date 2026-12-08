@@ -3,483 +3,252 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Live Excel Sheet</title>
+  <meta name="theme-color" content="#15803d" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Barzel Live Excel</title>
+  <link rel="manifest" href="manifest.json" />
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
   <style>
     * { box-sizing: border-box; font-family: Calibri, "Segoe UI", Arial, sans-serif; }
     body { margin: 0; padding: 8px; background: #eef2f6; color: #111827; }
-    .container { max-width: 1360px; margin: 0 auto; background: #ffffff; border-radius: 8px; padding: 12px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06); }
+    .container { max-width: 1400px; margin: 0 auto; background: #fff; border-radius: 8px; padding: 10px; box-shadow: 0 2px 8px rgba(0,0,0,.06); }
     .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
-    h1 { margin: 0; font-size: 1.15rem; font-weight: 700; color: #0f172a; }
-    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
-    .btn-download { background: #15803d; color: #fff; border: none; cursor: pointer; padding: 8px 14px; border-radius: 6px; font-weight: 600; font-size: 0.88rem; }
-    .btn-refresh { background: #e2e8f0; color: #1e293b; border: none; cursor: pointer; padding: 8px 12px; border-radius: 6px; font-weight: 600; font-size: 0.85rem; }
+    h1 { margin: 0; font-size: 1.1rem; font-weight: 700; color: #0f172a; }
+    .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    button { border: none; cursor: pointer; padding: 7px 12px; border-radius: 6px; font-weight: 600; font-size: 0.84rem; }
+    .btn-install { background: #0f172a; color: #fff; display: none; }
+    .btn-download { background: #15803d; color: #fff; }
+    .btn-refresh { background: #e2e8f0; color: #1e293b; }
     .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; align-items: center; }
-    #searchBox { flex: 1; min-width: 180px; padding: 7px 11px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.88rem; outline: none; }
-    #searchBox:focus { border-color: #15803d; }
-    .status { font-size: 0.8rem; color: #475569; font-weight: 600; }
+    #searchBox { flex: 1; min-width: 170px; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.86rem; outline: none; }
+    .status { font-size: 0.78rem; color: #475569; font-weight: 600; }
     .status.live { color: #15803d; }
     .status.error { color: #dc2626; }
-    .sheet-tabs { display: flex; gap: 4px; overflow-x: auto; margin-bottom: 6px; }
-    .sheet-tab { padding: 5px 12px; border: 1px solid #cbd5e1; background: #f8fafc; color: #334155; border-radius: 5px; font-size: 0.82rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
-    .sheet-tab.active { background: #15803d; color: #ffffff; border-color: #15803d; }
-    .table-wrap { overflow: auto; max-height: 78vh; border: 1px solid #8c8c8c; background: #ffffff; }
+    .tabs { display: flex; gap: 4px; overflow-x: auto; margin-bottom: 6px; }
+    .tab { padding: 5px 11px; border: 1px solid #cbd5e1; background: #f8fafc; color: #334155; border-radius: 5px; font-size: 0.8rem; }
+    .tab.active { background: #15803d; color: #fff; border-color: #15803d; }
+    .table-wrap { overflow: auto; max-height: 79vh; border: 1px solid #8c8c8c; background: #fff; }
     table { border-collapse: collapse; font-size: 12.5px; width: max-content; min-width: 100%; }
     td { border: 1px solid #d4d4d4; padding: 4px 8px; vertical-align: middle; white-space: nowrap; }
     tbody tr:hover td { filter: brightness(0.97); }
-    .empty { padding: 28px 14px; text-align: center; color: #64748b; font-size: 0.9rem; }
+    .empty { padding: 28px 14px; text-align: center; color: #64748b; }
   </style>
 </head>
 <body>
   <div class="container">
     <div class="header">
-      <h1>Live Excel Sheet</h1>
+      <h1 id="appTitle">Live Excel Sheet</h1>
       <div class="actions">
+        <button class="btn-install" id="installBtn" onclick="installApp()">Install App</button>
         <button class="btn-refresh" onclick="loadData(false)">Refresh</button>
-        <button class="btn-download" onclick="downloadExcel()">Download Excel (.xlsx)</button>
+        <button class="btn-download" onclick="downloadExcel()">Download Excel</button>
       </div>
     </div>
     <div class="toolbar">
-      <input type="text" id="searchBox" placeholder="Search name or details..." />
-      <span class="status" id="statusText">Loading live data...</span>
+      <input type="text" id="searchBox" placeholder="Search..." />
+      <span class="status" id="statusText">Syncing...</span>
     </div>
-    <div class="sheet-tabs" id="sheetTabs" style="display:none;"></div>
-    <div class="table-wrap" id="tableContainer">
-      <div class="empty">Loading Excel sheet...</div>
-    </div>
+    <div class="tabs" id="sheetTabs" style="display:none;"></div>
+    <div class="table-wrap" id="tableContainer"><div class="empty">Loading Excel sheet...</div></div>
   </div>
 
   <script>
     const SHEET_ID = "1qQkAMy0KgTKnLVaYJ59D61mEqGpHjrJIy5pitXC5vuQ";
-    let workbookModels = [];
-    let activeSheetIndex = 0;
-    let lastRenderedHtml = "";
+    let models = [], activeIdx = 0, lastHtml = "", deferredPrompt = null;
 
-    const THEME_COLORS = [
-      "FFFFFF", "000000", "E7E6E6", "44546A", "4472C4",
-      "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47"
-    ];
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
+    window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); deferredPrompt = e; document.getElementById("installBtn").style.display = "inline-block"; });
+    window.addEventListener("appinstalled", () => { deferredPrompt = null; document.getElementById("installBtn").style.display = "none"; });
+    async function installApp() { if (!deferredPrompt) return; deferredPrompt.prompt(); await deferredPrompt.userChoice; deferredPrompt = null; document.getElementById("installBtn").style.display = "none"; }
 
-    const INDEXED_COLORS = [
-      "#000000", "#FFFFFF", "#FF0000", "#00FF00", "#0000FF", "#FFFF00", "#FF00FF", "#00FFFF",
-      "#000000", "#FFFFFF", "#FF0000", "#00FF00", "#0000FF", "#FFFF00", "#FF00FF", "#00FFFF",
-      "#800000", "#008000", "#000080", "#808000", "#800080", "#008080", "#C0C0C0", "#808080",
-      "#9999FF", "#993366", "#FFFFCC", "#CCFFFF", "#660066", "#FF8080", "#0066CC", "#CCCCFF",
-      "#000080", "#FF00FF", "#FFFF00", "#00FFFF", "#800080", "#800000", "#008080", "#0000FF",
-      "#00CCFF", "#CCFFFF", "#CCFFCC", "#FFFF99", "#99CCFF", "#FF99CC", "#CC99FF", "#FFCC99",
-      "#3366FF", "#33CCCC", "#99CC00", "#FFCC00", "#FF9900", "#FF6600", "#666699", "#969696",
-      "#003366", "#339966", "#003300", "#333300", "#993300", "#993366", "#333399", "#333333"
-    ];
+    const THEME = ["FFFFFF","000000","E7E6E6","44546A","4472C4","ED7D31","A5A5A5","FFC000","5B9BD5","70AD47"];
+    const INDEXED = ["#000000","#FFFFFF","#FF0000","#00FF00","#0000FF","#FFFF00","#FF00FF","#00FFFF","#000000","#FFFFFF","#FF0000","#00FF00","#0000FF","#FFFF00","#FF00FF","#00FFFF","#800000","#008000","#000080","#808000","#800080","#008080","#C0C0C0","#808080","#9999FF","#993366","#FFFFCC","#CCFFFF","#660066","#FF8080","#0066CC","#CCCCFF","#000080","#FF00FF","#FFFF00","#00FFFF","#800080","#800000","#008080","#0000FF","#00CCFF","#CCFFFF","#CCFFCC","#FFFF99","#99CCFF","#FF99CC","#CC99FF","#FFCC99","#3366FF","#33CCCC","#99CC00","#FFCC00","#FF9900","#FF6600","#666699","#969696","#003366","#339966","#003300","#333300","#993300","#993366","#333399","#333333"];
 
-    function applyTint(hex, tint) {
-      if (!tint) return "#" + hex;
-      let r = parseInt(hex.slice(0, 2), 16);
-      let g = parseInt(hex.slice(2, 4), 16);
-      let b = parseInt(hex.slice(4, 6), 16);
-      if (tint > 0) {
-        r = Math.round(r + (255 - r) * tint);
-        g = Math.round(g + (255 - g) * tint);
-        b = Math.round(b + (255 - b) * tint);
-      } else {
-        r = Math.round(r * (1 + tint));
-        g = Math.round(g * (1 + tint));
-        b = Math.round(b * (1 + tint));
+    function resolveColor(c) {
+      if (!c) return null;
+      if (c.argb) { const a = String(c.argb).trim(); if (a.length === 8) return a.slice(0,2).toUpperCase() === "00" ? null : "#" + a.slice(2); if (a.length === 6) return "#" + a; }
+      if (c.theme !== undefined && THEME[c.theme]) {
+        const hex = THEME[c.theme], t = c.tint || 0;
+        let r = parseInt(hex.slice(0,2),16), g = parseInt(hex.slice(2,4),16), b = parseInt(hex.slice(4,6),16);
+        r = t > 0 ? Math.round(r + (255-r)*t) : Math.round(r*(1+t));
+        g = t > 0 ? Math.round(g + (255-g)*t) : Math.round(g*(1+t));
+        b = t > 0 ? Math.round(b + (255-b)*t) : Math.round(b*(1+t));
+        const h = n => Math.min(255,Math.max(0,n)).toString(16).padStart(2,"0");
+        return "#" + h(r) + h(g) + h(b);
       }
-      const toHex = n => Math.min(255, Math.max(0, n)).toString(16).padStart(2, "0");
-      return "#" + toHex(r) + toHex(g) + toHex(b);
-    }
-
-    function resolveExcelColor(colorObj) {
-      if (!colorObj) return null;
-      if (colorObj.argb) {
-        const argb = String(colorObj.argb).trim();
-        if (argb.length === 8) {
-          if (argb.slice(0, 2).toUpperCase() === "00") return null;
-          return "#" + argb.slice(2);
-        }
-        if (argb.length === 6) return "#" + argb;
-      }
-      if (colorObj.theme !== undefined && THEME_COLORS[colorObj.theme]) {
-        return applyTint(THEME_COLORS[colorObj.theme], colorObj.tint || 0);
-      }
-      if (colorObj.indexed !== undefined && INDEXED_COLORS[colorObj.indexed]) {
-        return INDEXED_COLORS[colorObj.indexed];
-      }
+      if (c.indexed !== undefined && INDEXED[c.indexed]) return INDEXED[c.indexed];
       return null;
     }
 
-    function borderSideToCss(side) {
-      if (!side || !side.style) return null;
-      const map = {
-        thin: "1px solid",
-        hair: "1px solid",
-        dotted: "1px dotted",
-        dashed: "1px dashed",
-        dashDot: "1px dashed",
-        dashDotDot: "1px dashed",
-        medium: "2px solid",
-        mediumDashed: "2px dashed",
-        mediumDashDot: "2px dashed",
-        mediumDashDotDot: "2px dashed",
-        thick: "3px solid",
-        double: "3px double"
-      };
-      const line = map[side.style] || "1px solid";
-      const color = resolveExcelColor(side.color) || "#000000";
-      return `${line} ${color}`;
+    function borderCss(s) {
+      if (!s || !s.style) return null;
+      const m = { thin:"1px solid", hair:"1px solid", dotted:"1px dotted", dashed:"1px dashed", medium:"2px solid", thick:"3px solid", double:"3px double" };
+      return `${m[s.style] || "1px solid"} ${resolveColor(s.color) || "#000"}`;
     }
 
-    function escapeHtml(str, preserveNewlines) {
-      let out = String(str)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-      if (preserveNewlines) out = out.replace(/\r?\n/g, "<br>");
-      return out;
+    function esc(str, nl) {
+      let o = String(str).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+      return nl ? o.replace(/\r?\n/g,"<br>") : o;
     }
 
-    function formatDateUTC(d, fmt) {
-      const monthsShort = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-      const dd = String(d.getUTCDate()).padStart(2, "0");
-      const m = d.getUTCMonth() + 1;
-      const mm = String(m).padStart(2, "0");
-      const mmm = monthsShort[d.getUTCMonth()];
-      const yyyy = String(d.getUTCFullYear());
-      const yy = yyyy.slice(-2);
-      const hh = String(d.getUTCHours()).padStart(2, "0");
-      const min = String(d.getUTCMinutes()).padStart(2, "0");
-      if (!fmt) return `${dd}/${mm}/${yyyy}`;
-      const f = String(fmt).toLowerCase();
-      if (f.includes("h") && !f.includes("d") && !f.includes("y")) return `${hh}:${min}`;
-      if (f.includes("mmm")) return `${dd}-${mmm}-${yyyy}`;
-      if (f.includes("yy") && !f.includes("yyyy")) return `${dd}/${mm}/${yy}`;
+    function fmtDate(d, fmt) {
+      const ms = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+      const dd = String(d.getUTCDate()).padStart(2,"0"), mm = String(d.getUTCMonth()+1).padStart(2,"0"), yyyy = String(d.getUTCFullYear());
+      const f = String(fmt || "").toLowerCase();
+      if (f.includes("h") && !f.includes("d") && !f.includes("y")) return `${String(d.getUTCHours()).padStart(2,"0")}:${String(d.getUTCMinutes()).padStart(2,"0")}`;
+      if (f.includes("mmm")) return `${dd}-${ms[d.getUTCMonth()]}-${yyyy}`;
       return `${dd}/${mm}/${yyyy}`;
     }
 
-    function formatNumberByFmt(num, fmt) {
-      if (typeof num !== "number" || !isFinite(num)) return String(num);
-      if (!fmt || fmt === "General") {
-        return Number.isInteger(num) ? String(num) : String(Math.round(num * 10000) / 10000);
-      }
-      const primary = String(fmt).split(";")[0];
-      if (primary.includes("%")) {
-        const pct = num * 100;
-        const decMatch = primary.match(/\.([0#]+)/);
-        const dec = decMatch ? decMatch[1].length : 0;
-        return pct.toFixed(dec) + "%";
-      }
-      const decMatch = primary.match(/\.([0#]+)/);
-      const decimals = decMatch ? decMatch[1].length : 0;
-      const useComma = primary.includes(",");
-      if (useComma) {
-        return num.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
-      }
-      return decimals > 0 ? num.toFixed(decimals) : String(Math.round(num));
+    function fmtNum(n, fmt) {
+      if (typeof n !== "number" || !isFinite(n)) return String(n);
+      if (!fmt || fmt === "General") return Number.isInteger(n) ? String(n) : String(Math.round(n*10000)/10000);
+      const p = String(fmt).split(";")[0];
+      if (p.includes("%")) { const d = (p.match(/\.([0#]+)/)||[])[1]?.length || 0; return (n*100).toFixed(d) + "%"; }
+      const dec = (p.match(/\.([0#]+)/)||[])[1]?.length || 0;
+      return p.includes(",") ? n.toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec }) : (dec > 0 ? n.toFixed(dec) : String(Math.round(n)));
     }
 
-    function getCellDisplayText(cell) {
+    function cellText(cell) {
       if (!cell || cell.value === null || cell.value === undefined) return "";
-      let v = cell.value;
-      const fmt = cell.numFmt || "";
-
-      if (v instanceof Date) {
-        return formatDateUTC(v, fmt);
-      }
+      const v = cell.value, fmt = cell.numFmt || "";
+      if (v instanceof Date) return fmtDate(v, fmt);
       if (typeof v === "object") {
-        if (v.richText && Array.isArray(v.richText)) {
-          return v.richText.map(p => p.text || "").join("");
-        }
+        if (v.richText) return v.richText.map(p => p.text || "").join("");
         if (v.error) return String(v.error);
         if (v.result !== undefined && v.result !== null) {
-          if (v.result instanceof Date) return formatDateUTC(v.result, fmt);
-          if (typeof v.result === "number") return formatNumberByFmt(v.result, fmt);
-          if (typeof v.result === "object" && v.result.error) return String(v.result.error);
-          return String(v.result);
+          if (v.result instanceof Date) return fmtDate(v.result, fmt);
+          if (typeof v.result === "number") return fmtNum(v.result, fmt);
+          return String(v.result.error || v.result);
         }
         if (v.text !== undefined) return String(v.text);
       }
-      if (typeof v === "number") {
-        return formatNumberByFmt(v, fmt);
-      }
-      return String(v);
+      return typeof v === "number" ? fmtNum(v, fmt) : String(v);
     }
 
-    function colLettersToNum(letters) {
-      let num = 0;
-      for (let i = 0; i < letters.length; i++) {
-        num = num * 26 + (letters.charCodeAt(i) - 64);
-      }
-      return num;
-    }
+    function colNum(l) { let n = 0; for (let i = 0; i < l.length; i++) n = n * 26 + (l.charCodeAt(i) - 64); return n; }
 
-    function parseMergeRange(rangeStr) {
-      const parts = String(rangeStr).split(":");
-      if (parts.length !== 2) return null;
-      const m1 = parts[0].match(/^([A-Z]+)(\d+)$/i);
-      const m2 = parts[1].match(/^([A-Z]+)(\d+)$/i);
-      if (!m1 || !m2) return null;
-      return {
-        sCol: colLettersToNum(m1[1].toUpperCase()),
-        sRow: parseInt(m1[2], 10),
-        eCol: colLettersToNum(m2[1].toUpperCase()),
-        eRow: parseInt(m2[2], 10)
-      };
-    }
-
-    function buildModelFromExcelJS(ws) {
-      let lastDataRow = 0;
-      let lastDataCol = 0;
-
-      ws.eachRow({ includeEmpty: false }, (row, rNum) => {
-        row.eachCell({ includeEmpty: false }, (cell, cNum) => {
-          const txt = getCellDisplayText(cell).trim();
-          const hasBg = cell.fill && cell.fill.type === "pattern" && cell.fill.pattern !== "none" && resolveExcelColor(cell.fill.fgColor);
-          if (txt !== "" || hasBg) {
-            if (rNum > lastDataRow) lastDataRow = rNum;
-            if (cNum > lastDataCol) lastDataCol = cNum;
+    function buildModel(ws) {
+      let maxR = 0, maxC = 0;
+      ws.eachRow({ includeEmpty: false }, (row, r) => {
+        row.eachCell({ includeEmpty: false }, (cell, c) => {
+          if (cellText(cell).trim() !== "" || (cell.fill?.type === "pattern" && cell.fill.pattern !== "none" && resolveColor(cell.fill.fgColor))) {
+            if (r > maxR) maxR = r;
+            if (c > maxC) maxC = c;
           }
         });
       });
+      if (!maxR || !maxC) return null;
 
-      if (lastDataRow === 0 || lastDataCol === 0) return null;
-
-      const mergeStart = {};
-      const mergeSkip = {};
-      const merges = (ws.model && ws.model.merges) ? ws.model.merges : [];
-
-      for (const mStr of merges) {
-        const m = parseMergeRange(mStr);
-        if (!m || m.sRow > lastDataRow) continue;
-        const endR = Math.min(m.eRow, lastDataRow);
-        const endC = Math.min(m.eCol, lastDataCol);
-        mergeStart[`${m.sRow},${m.sCol}`] = {
-          rowspan: endR - m.sRow + 1,
-          colspan: endC - m.sCol + 1
-        };
-        for (let r = m.sRow; r <= endR; r++) {
-          for (let c = m.sCol; c <= endC; c++) {
-            if (r !== m.sRow || c !== m.sCol) {
-              mergeSkip[`${r},${c}`] = true;
-            }
-          }
-        }
+      const mStart = {}, mSkip = {};
+      for (const s of (ws.model?.merges || [])) {
+        const [a, b] = String(s).split(":");
+        const m1 = a?.match(/^([A-Z]+)(\d+)$/i), m2 = b?.match(/^([A-Z]+)(\d+)$/i);
+        if (!m1 || !m2) continue;
+        const sC = colNum(m1[1].toUpperCase()), sR = +m1[2], eC = Math.min(colNum(m2[1].toUpperCase()), maxC), eR = Math.min(+m2[2], maxR);
+        if (sR > maxR) continue;
+        mStart[`${sR},${sC}`] = { rs: eR - sR + 1, cs: eC - sC + 1 };
+        for (let r = sR; r <= eR; r++) for (let c = sC; c <= eC; c++) if (r !== sR || c !== sC) mSkip[`${r},${c}`] = true;
       }
 
-      let headerEndIdx = 0;
-      for (let r = 1; r <= Math.min(lastDataRow, 6); r++) {
-        let rowStr = "";
-        for (let c = 1; c <= lastDataCol; c++) {
-          rowStr += " " + getCellDisplayText(ws.getCell(r, c)).toUpperCase();
-        }
-        if (rowStr.includes("NAME") || rowStr.includes("S.NO") || rowStr.includes("SL")) {
-          headerEndIdx = r - 1;
-          break;
-        }
+      let headEnd = 0;
+      for (let r = 1; r <= Math.min(maxR, 6); r++) {
+        let txt = "";
+        for (let c = 1; c <= maxC; c++) txt += " " + cellText(ws.getCell(r, c)).toUpperCase();
+        if (txt.includes("NAME") || txt.includes("S.NO") || txt.includes("SL")) { headEnd = r - 1; break; }
       }
 
       const rows = [];
-      for (let r = 1; r <= lastDataRow; r++) {
-        const rowObj = ws.getRow(r);
-        if (rowObj && rowObj.hidden) continue;
-
+      for (let r = 1; r <= maxR; r++) {
+        const ro = ws.getRow(r);
+        if (ro?.hidden) continue;
         const cells = [];
-        for (let c = 1; c <= lastDataCol; c++) {
-          const colMeta = ws.getColumn(c);
-          if (colMeta && colMeta.hidden) continue;
-
-          const key = `${r},${c}`;
-          if (mergeSkip[key]) continue;
-
-          const cell = ws.getCell(r, c);
-          const text = getCellDisplayText(cell);
-          const span = mergeStart[key] || { rowspan: 1, colspan: 1 };
-
-          let style = "";
-          if (cell.fill && cell.fill.type === "pattern" && cell.fill.pattern !== "none") {
-            const bg = resolveExcelColor(cell.fill.fgColor);
-            if (bg) style += `background-color:${bg};`;
-          }
-
+        for (let c = 1; c <= maxC; c++) {
+          const cm = ws.getColumn(c);
+          if (cm?.hidden || mSkip[`${r},${c}`]) continue;
+          const cell = ws.getCell(r, c), text = cellText(cell), sp = mStart[`${r},${c}`] || { rs: 1, cs: 1 };
+          let st = "";
+          if (cell.fill?.type === "pattern" && cell.fill.pattern !== "none") { const bg = resolveColor(cell.fill.fgColor); if (bg) st += `background:${bg};`; }
           if (cell.font) {
-            if (cell.font.bold) style += "font-weight:700;";
-            if (cell.font.italic) style += "font-style:italic;";
-            if (cell.font.underline) style += "text-decoration:underline;";
-            if (cell.font.size) style += `font-size:${Math.min(Math.max(cell.font.size, 10), 22)}px;`;
-            const fg = resolveExcelColor(cell.font.color);
-            if (fg) style += `color:${fg};`;
+            if (cell.font.bold) st += "font-weight:700;";
+            if (cell.font.italic) st += "font-style:italic;";
+            if (cell.font.underline) st += "text-decoration:underline;";
+            if (cell.font.strike) st += "text-decoration:line-through;";
+            if (cell.font.size) st += `font-size:${Math.min(Math.max(cell.font.size, 10), 22)}px;`;
+            const fg = resolveColor(cell.font.color); if (fg) st += `color:${fg};`;
           }
-
           if (cell.border) {
-            const bt = borderSideToCss(cell.border.top);
-            const bb = borderSideToCss(cell.border.bottom);
-            const bl = borderSideToCss(cell.border.left);
-            const br = borderSideToCss(cell.border.right);
-            if (bt) style += `border-top:${bt};`;
-            if (bb) style += `border-bottom:${bb};`;
-            if (bl) style += `border-left:${bl};`;
-            if (br) style += `border-right:${br};`;
+            const bt = borderCss(cell.border.top), bb = borderCss(cell.border.bottom), bl = borderCss(cell.border.left), br = borderCss(cell.border.right);
+            if (bt) st += `border-top:${bt};`; if (bb) st += `border-bottom:${bb};`; if (bl) st += `border-left:${bl};`; if (br) st += `border-right:${br};`;
           }
-
-          let wrap = false;
-          if (cell.alignment) {
-            if (cell.alignment.horizontal) style += `text-align:${cell.alignment.horizontal};`;
-            if (cell.alignment.vertical) style += `vertical-align:${cell.alignment.vertical};`;
-            if (cell.alignment.wrapText || text.includes("\n")) {
-              style += "white-space:pre-wrap;";
-              wrap = true;
-            }
-          } else if (text.includes("\n")) {
-            style += "white-space:pre-wrap;";
-            wrap = true;
+          const wrap = Boolean(cell.alignment?.wrapText || text.includes("\n"));
+          if (cell.alignment?.horizontal) st += `text-align:${cell.alignment.horizontal};`;
+          if (cell.alignment?.vertical) st += `vertical-align:${cell.alignment.vertical};`;
+          if (wrap) st += "white-space:pre-wrap;";
+          if (!st.includes("text-align:")) {
+            const tr = text.trim();
+            if (sp.cs > 2) st += "text-align:center;";
+            else if (/^-?\d+(\.\d+)?$/.test(tr.replace(/,/g, ""))) st += (c === 1 && tr.length <= 4) ? "text-align:center;" : "text-align:right;";
           }
-
-          if (!style.includes("text-align:")) {
-            const trimmed = text.trim();
-            if (span.colspan > 2) style += "text-align:center;";
-            else if (/^-?\d+(\.\d+)?$/.test(trimmed.replace(/,/g, ""))) {
-              style += (c === 1 && trimmed.length <= 4) ? "text-align:center;" : "text-align:right;";
-            }
-          }
-
-          if (colMeta && colMeta.width && span.colspan === 1) {
-            const px = Math.min(Math.max(Math.round(colMeta.width * 7.5), 40), 280);
-            style += `min-width:${px}px;`;
-          }
-
-          cells.push({ text, rowspan: span.rowspan, colspan: span.colspan, style, wrap });
+          if (cm?.width && sp.cs === 1) st += `min-width:${Math.min(Math.max(Math.round(cm.width * 7.5), 40), 280)}px;`;
+          cells.push({ text, rs: sp.rs, cs: sp.cs, st, wrap });
         }
-
-        const heightStyle = (rowObj && rowObj.height) ? `height:${Math.round(rowObj.height * 1.3)}px;` : "";
-        rows.push({
-          rowIndex: r - 1,
-          heightStyle,
-          cells
-        });
+        rows.push({ h: ro?.height ? `height:${Math.round(ro.height * 1.3)}px;` : "", cells });
       }
-
-      return { name: ws.name, rows, headerEndRow: headerEndIdx };
+      return { name: ws.name, rows, headEnd };
     }
 
-    function renderTabs() {
-      const tabsEl = document.getElementById("sheetTabs");
-      if (workbookModels.length <= 1) {
-        tabsEl.style.display = "none";
-        return;
-      }
-      tabsEl.style.display = "flex";
-      tabsEl.innerHTML = workbookModels.map((m, i) =>
-        `<button class="sheet-tab ${i === activeSheetIndex ? "active" : ""}" onclick="switchSheet(${i})">${escapeHtml(m.name, false)}</button>`
-      ).join("");
-    }
-
-    function switchSheet(idx) {
-      activeSheetIndex = idx;
-      lastRenderedHtml = "";
-      renderTabs();
-      renderSheet();
-    }
-
-    function renderSheet() {
-      const container = document.getElementById("tableContainer");
-      const model = workbookModels[activeSheetIndex];
-      if (!model || !model.rows || model.rows.length === 0) {
-        container.innerHTML = '<div class="empty">No data found in sheet.</div>';
-        return;
-      }
-
+    function render() {
+      const box = document.getElementById("tableContainer"), m = models[activeIdx];
+      if (!m?.rows?.length) { box.innerHTML = '<div class="empty">No data found.</div>'; return; }
       const q = document.getElementById("searchBox").value.toLowerCase().trim();
       let html = "<table><tbody>";
-
-      model.rows.forEach((rowObj, idx) => {
-        const isTop = idx <= model.headerEndRow;
-        if (!isTop && q) {
-          const match = rowObj.cells.some(c => c.text.toLowerCase().includes(q));
-          if (!match) return;
-        }
-        const trStyle = rowObj.heightStyle ? ` style="${rowObj.heightStyle}"` : "";
-        html += `<tr${trStyle}>`;
-        for (const cell of rowObj.cells) {
-          const rs = cell.rowspan > 1 ? ` rowspan="${cell.rowspan}"` : "";
-          const cs = cell.colspan > 1 ? ` colspan="${cell.colspan}"` : "";
-          const st = cell.style ? ` style="${cell.style}"` : "";
-          html += `<td${rs}${cs}${st}>${escapeHtml(cell.text, cell.wrap)}</td>`;
-        }
+      m.rows.forEach((r, i) => {
+        if (i > m.headEnd && q && !r.cells.some(c => c.text.toLowerCase().includes(q))) return;
+        html += `<tr${r.h ? ` style="${r.h}"` : ""}>`;
+        for (const c of r.cells) html += `<td${c.rs>1?` rowspan="${c.rs}"`:""}${c.cs>1?` colspan="${c.cs}"`:""}${c.st?` style="${c.st}"`:""}>${esc(c.text, c.wrap)}</td>`;
         html += "</tr>";
       });
-
       html += "</tbody></table>";
-
-      if (html !== lastRenderedHtml) {
-        const prevTop = container.scrollTop;
-        const prevLeft = container.scrollLeft;
-        container.innerHTML = html;
-        container.scrollTop = prevTop;
-        container.scrollLeft = prevLeft;
-        lastRenderedHtml = html;
+      if (html !== lastHtml) {
+        const st = box.scrollTop, sl = box.scrollLeft;
+        box.innerHTML = html; box.scrollTop = st; box.scrollLeft = sl; lastHtml = html;
       }
     }
 
-    async function loadData(silent = false) {
-      const statusEl = document.getElementById("statusText");
-      if (!silent) {
-        statusEl.className = "status";
-        statusEl.textContent = "Syncing live Excel...";
-      }
+    async function loadData(silent) {
+      const st = document.getElementById("statusText");
+      if (!silent) { st.className = "status"; st.textContent = "Syncing..."; }
       try {
-        if (typeof ExcelJS === "undefined") throw new Error("ExcelJS missing");
-        const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=xlsx&_cb=${Date.now()}`;
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 14000);
-        const res = await fetch(url, { signal: controller.signal, cache: "no-store" });
-        clearTimeout(timer);
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        const buf = await res.arrayBuffer();
-
+        const res = await fetch(`https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=xlsx&_cb=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) throw 0;
         const wb = new ExcelJS.Workbook();
-        await wb.xlsx.load(buf);
-
-        const models = [];
+        await wb.xlsx.load(await res.arrayBuffer());
+        const list = [];
         for (const ws of wb.worksheets) {
           if (ws.state === "hidden" || ws.state === "veryHidden") continue;
-          const m = buildModelFromExcelJS(ws);
-          if (m && m.rows.length > 0) models.push(m);
+          const m = buildModel(ws);
+          if (m) list.push(m);
         }
-
-        if (models.length === 0) throw new Error("Empty workbook");
-        workbookModels = models;
-        if (activeSheetIndex >= workbookModels.length) activeSheetIndex = 0;
-
-        renderTabs();
-        renderSheet();
-
-        const now = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-        statusEl.className = "status live";
-        statusEl.textContent = `Live • Updated ${now}`;
+        if (!list.length) throw 0;
+        models = list;
+        if (activeIdx >= models.length) activeIdx = 0;
+        const tabs = document.getElementById("sheetTabs");
+        tabs.style.display = models.length > 1 ? "flex" : "none";
+        tabs.innerHTML = models.map((x, i) => `<button class="tab ${i===activeIdx?"active":""}" onclick="activeIdx=${i};lastHtml='';render();loadData(true);">${esc(x.name, false)}</button>`).join("");
+        render();
+        st.className = "status live";
+        st.textContent = "Live • " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
       } catch (e) {
-        if (workbookModels.length === 0) {
-          statusEl.className = "status error";
-          statusEl.textContent = "Sync failed";
-          document.getElementById("tableContainer").innerHTML = '<div class="empty">Unable to load sheet. Please check internet and tap Refresh.</div>';
-        }
+        if (!models.length) { st.className = "status error"; st.textContent = "Offline"; }
       }
     }
 
-    function downloadExcel() {
-      window.location.href = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=xlsx`;
-    }
-
-    document.getElementById("searchBox").addEventListener("input", () => {
-      lastRenderedHtml = "";
-      renderSheet();
-    });
-
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) loadData(true);
-    });
-
+    function downloadExcel() { window.location.href = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=xlsx`; }
+    document.getElementById("searchBox").addEventListener("input", () => { lastHtml = ""; render(); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) loadData(true); });
     loadData(false);
-    setInterval(() => loadData(true), 15000);
+    setInterval(() => loadData(true), 10000);
   </script>
 </body>
 </html>
