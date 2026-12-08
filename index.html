@@ -146,17 +146,27 @@
       transform-origin: top left;
       display: inline-block;
     }
+    .sheet-box {
+      display: inline-block;
+      background: #ffffff;
+    }
+    .title-banner {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 2px 8px;
+      overflow: hidden;
+    }
     table {
       border-collapse: collapse;
-      table-layout: fixed;
       background: #ffffff;
       color: #000000;
     }
     td {
-      padding: 2px 5px;
+      padding: 2px 6px;
       vertical-align: middle;
       white-space: nowrap;
-      overflow: hidden;
       line-height: 1.25;
     }
     .empty {
@@ -400,6 +410,18 @@
         }
       }
 
+      let tableStartRow = 1;
+      for (let r = 1; r <= Math.min(maxR, 8); r++) {
+        let nonEmptyCount = 0;
+        for (let c = 1; c <= maxC; c++) {
+          if (cellText(ws.getCell(r, c)).trim() !== "") nonEmptyCount++;
+        }
+        if (nonEmptyCount >= 3) {
+          tableStartRow = r;
+          break;
+        }
+      }
+
       const colWidths = [];
       for (let c = 1; c <= maxC; c++) {
         const cm = ws.getColumn(c);
@@ -422,10 +444,49 @@
       const totalWidth = colWidths.reduce((a, b) => a + b, 0);
 
       const showGrid = ws.views?.[0]?.showGridLines !== false;
+      const banners = [];
       const rows = [];
+
       for (let r = 1; r <= maxR; r++) {
         const ro = ws.getRow(r);
         if (ro?.hidden) continue;
+
+        if (r < tableStartRow) {
+          let nonEmpty = [];
+          for (let c = 1; c <= maxC; c++) {
+            const ct = cellText(ws.getCell(r, c)).trim();
+            if (ct !== "") nonEmpty.push({ c, cell: ws.getCell(r, c), text: ct });
+          }
+          if (nonEmpty.length === 1) {
+            const item = nonEmpty[0];
+            const fillObj = (item.cell.fill?.type ? item.cell.fill : null) || (ro?.fill?.type ? ro.fill : null);
+            const fontObj = { ...(ro?.font || {}), ...(item.cell.font || {}) };
+            const alignObj = { ...(ro?.alignment || {}), ...(item.cell.alignment || {}) };
+            let bg = null, bst = `width:${totalWidth}px;`;
+            const rowH = ro?.height ? Math.round(ro.height * 1.35) : 24;
+            bst += `height:${rowH}px;`;
+            if (fillObj?.type === "pattern" && fillObj.pattern !== "none") {
+              bg = resolveColor(fillObj.fgColor, palette, true) || resolveColor(fillObj.bgColor, palette, true);
+              if (bg) bst += `background-color:${bg};`;
+            }
+            if (fontObj) {
+              if (fontObj.name) bst += `font-family:"${fontObj.name}",Calibri,Arial,sans-serif;`;
+              if (fontObj.bold) bst += "font-weight:700;";
+              if (fontObj.italic) bst += "font-style:italic;";
+              if (fontObj.underline) bst += "text-decoration:underline;";
+              if (fontObj.size) bst += `font-size:${Math.round(fontObj.size * 1.333)}px;`;
+              let fg = resolveColor(fontObj.color, palette, true);
+              if ((!fg || fg === "#000000") && bg && isDarkHex(bg)) fg = "#FFFFFF";
+              if (fg) bst += `color:${fg} !important;`;
+            }
+            const wrap = Boolean(alignObj.wrapText || item.text.includes("\n"));
+            const hAlign = alignObj.horizontal === "left" ? "flex-start" : (alignObj.horizontal === "right" ? "flex-end" : "center");
+            bst += `justify-content:${hAlign};`;
+            banners.push({ html: renderRichHtml(item.cell, palette, wrap, bg), st: bst });
+            continue;
+          }
+        }
+
         const cells = [];
         for (let c = 1; c <= maxC; c++) {
           const cm = ws.getColumn(c);
@@ -475,20 +536,39 @@
         const rowH = ro?.height ? Math.round(ro.height * 1.35) : 22;
         rows.push({ h: `height:${rowH}px;`, cells });
       }
-      return { name: ws.name, rows, colWidths, totalWidth };
+      return { name: ws.name, banners, rows, colWidths, totalWidth };
+    }
+
+    function parseCsvFallback(csvText) {
+      const lines = csvText.split(/\r?\n/).filter(l => l.trim() !== "");
+      if (!lines.length) return null;
+      const rows = lines.map(line => {
+        const parts = line.match(/(".*?"|[^",]+)(?=\s*,|\s*$)/g) || [];
+        const cells = parts.map(p => ({
+          html: esc(p.replace(/^"|"$/g, "").replace(/""/g, '"'), false),
+          text: p.replace(/^"|"$/g, "").replace(/""/g, '"'),
+          rs: 1,
+          cs: 1,
+          st: "border:1px solid #d9d9d9;"
+        }));
+        return { h: "height:22px;", cells };
+      });
+      const maxCols = Math.max(...rows.map(r => r.cells.length), 1);
+      const colWidths = Array(maxCols).fill(75);
+      return { name: "Sheet1", banners: [], rows, colWidths, totalWidth: maxCols * 75 };
     }
 
     function applyZoom(anchor) {
       const viewer = document.getElementById("viewer");
       const sizer = document.getElementById("sizer");
       const scaler = document.getElementById("scaler");
-      const tbl = scaler.querySelector("table");
-      if (!tbl) return;
+      const box = scaler.querySelector(".sheet-box");
+      if (!box) return;
 
       if (!tableW || !tableH) {
         scaler.style.transform = "none";
-        tableW = tbl.offsetWidth;
-        tableH = tbl.offsetHeight;
+        tableW = box.offsetWidth;
+        tableH = box.offsetHeight;
       }
       const vw = viewer.clientWidth;
       if (!tableW || !tableH || !vw) return;
@@ -511,4 +591,153 @@
       } else {
         userZoom = 1;
         viewer.classList.remove("zoomed");
-    
+        viewer.scrollLeft = 0;
+      }
+
+      document.getElementById("zoomBtn").textContent = Math.round(userZoom * 100) + "%";
+    }
+
+    function toggleZoom() {
+      const viewer = document.getElementById("viewer");
+      const vw = viewer.clientWidth;
+      const vh = viewer.clientHeight;
+      const prevZoom = userZoom;
+      userZoom = userZoom < 1.8 ? 2 : 1;
+      const ratio = userZoom / prevZoom;
+      applyZoom({
+        contentX: viewer.scrollLeft + vw / 2,
+        contentY: viewer.scrollTop + vh / 2,
+        viewX: vw / 2,
+        viewY: vh / 2,
+        ratio
+      });
+    }
+
+    (function setupPinchZoom() {
+      const viewer = document.getElementById("viewer");
+      let pinching = false, startDist = 0, startZoom = 1;
+
+      function dist(t1, t2) {
+        return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+      }
+
+      viewer.addEventListener("touchstart", e => {
+        if (e.touches.length === 2) {
+          e.preventDefault();
+          pinching = true;
+          startDist = dist(e.touches[0], e.touches[1]);
+          startZoom = userZoom;
+        }
+      }, { passive: false });
+
+      viewer.addEventListener("touchmove", e => {
+        if (!pinching || e.touches.length !== 2) return;
+        e.preventDefault();
+        const currDist = dist(e.touches[0], e.touches[1]);
+        if (!startDist) return;
+        const nextZoom = Math.min(5, Math.max(1, startZoom * (currDist / startDist)));
+        const prevZoom = userZoom;
+        if (Math.abs(nextZoom - prevZoom) < 0.005) return;
+
+        const rect = viewer.getBoundingClientRect();
+        const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        const viewX = midX - rect.left;
+        const viewY = midY - rect.top;
+
+        userZoom = nextZoom;
+        applyZoom({
+          contentX: viewer.scrollLeft + viewX,
+          contentY: viewer.scrollTop + viewY,
+          viewX,
+          viewY,
+          ratio: nextZoom / prevZoom
+        });
+      }, { passive: false });
+
+      viewer.addEventListener("touchend", e => {
+        if (e.touches.length < 2) pinching = false;
+      });
+      viewer.addEventListener("touchcancel", () => { pinching = false; });
+    })();
+
+    function render() {
+      const scaler = document.getElementById("scaler"), viewer = document.getElementById("viewer"), m = models[activeIdx];
+      if (!m?.rows?.length) { scaler.innerHTML = '<div class="empty">No data found.</div>'; return; }
+      const q = document.getElementById("searchBox").value.toLowerCase().trim();
+      const bannerHtml = (m.banners || []).map(b => `<div class="title-banner" style="${b.st}">${b.html}</div>`).join("");
+      const cols = m.colWidths.map(w => `<col style="width:${w}px;">`).join("");
+      let html = `<div class="sheet-box" style="width:${m.totalWidth}px;">${bannerHtml}<table style="width:${m.totalWidth}px;"><colgroup>${cols}</colgroup><tbody>`;
+      m.rows.forEach((r, i) => {
+        if (i > 0 && q && !r.cells.some(c => c.text.toLowerCase().includes(q))) return;
+        html += `<tr${r.h ? ` style="${r.h}"` : ""}>`;
+        for (const c of r.cells) html += `<td${c.rs>1?` rowspan="${c.rs}"`:""}${c.cs>1?` colspan="${c.cs}"`:""}${c.st?` style="${c.st}"`:""}>${c.html}</td>`;
+        html += "</tr>";
+      });
+      html += "</tbody></table></div>";
+      if (html !== lastHtml) {
+        const st = viewer.scrollTop, sl = viewer.scrollLeft;
+        scaler.innerHTML = html;
+        lastHtml = html;
+        tableW = 0;
+        tableH = 0;
+        requestAnimationFrame(() => {
+          applyZoom(null);
+          viewer.scrollTop = st;
+          if (userZoom > 1.01) viewer.scrollLeft = sl;
+        });
+      } else {
+        requestAnimationFrame(() => applyZoom(null));
+      }
+    }
+
+    async function loadData(silent) {
+      const st = document.getElementById("statusText");
+      if (!silent) st.textContent = "Sync...";
+      try {
+        const res = await fetch(`https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=xlsx&_cb=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) throw new Error("xlsx failed");
+        const wb = new ExcelJS.Workbook();
+        await wb.xlsx.load(await res.arrayBuffer());
+        const palette = extractTheme(wb);
+        const list = [];
+        for (const ws of wb.worksheets) {
+          if (ws.state === "hidden" || ws.state === "veryHidden") continue;
+          const m = buildModel(ws, palette);
+          if (m) list.push(m);
+        }
+        if (!list.length) throw new Error("empty workbook");
+        models = list;
+        if (activeIdx >= models.length) activeIdx = 0;
+        const tabs = document.getElementById("sheetTabs");
+        tabs.style.display = models.length > 1 ? "flex" : "none";
+        tabs.innerHTML = models.map((x, i) => `<button class="tab ${i===activeIdx?"active":""}" onclick="activeIdx=${i};userZoom=1;lastHtml='';render();loadData(true);">${esc(x.name, false)}</button>`).join("");
+        render();
+        st.textContent = "Live";
+      } catch (e) {
+        try {
+          const csvRes = await fetch(`https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&_cb=${Date.now()}`, { cache: "no-store" });
+          if (csvRes.ok) {
+            const fb = parseCsvFallback(await csvRes.text());
+            if (fb) {
+              models = [fb];
+              activeIdx = 0;
+              render();
+              st.textContent = "Live";
+              return;
+            }
+          }
+        } catch (e2) {}
+        if (!models.length) st.textContent = "Retry";
+      }
+    }
+
+    function downloadExcel() { window.location.href = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=xlsx`; }
+    document.getElementById("searchBox").addEventListener("input", () => { lastHtml = ""; render(); });
+    window.addEventListener("resize", () => { tableW = 0; tableH = 0; applyZoom(null); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) loadData(true); });
+    loadData(false);
+    setInterval(() => loadData(true), 10000);
+  </script>
+</body>
+</html>
