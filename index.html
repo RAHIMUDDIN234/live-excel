@@ -317,63 +317,32 @@
 
     function colNum(l) { let n = 0; for (let i = 0; i < l.length; i++) n = n * 26 + (l.charCodeAt(i) - 64); return n; }
 
-    function parseRange(ref) {
-      const parts = String(ref || "").split(":");
-      const m1 = parts[0]?.match(/^([A-Z]+)(\d+)$/i);
-      const m2 = (parts[1] || parts[0])?.match(/^([A-Z]+)(\d+)$/i);
-      if (!m1 || !m2) return null;
-      return {
-        c1: colNum(m1[1].toUpperCase()), r1: +m1[2],
-        c2: colNum(m2[1].toUpperCase()), r2: +m2[2]
-      };
-    }
-
-    function matchCfRule(rule, cell, text) {
-      const raw = cell?.value?.result !== undefined ? cell.value.result : cell?.value;
-      const num = typeof raw === "number" ? raw : parseFloat(String(text).replace(/,/g, ""));
-      const t = String(text || "").trim();
-      if (rule.type === "containsBlanks") return t === "";
-      if (rule.type === "notContainsBlanks") return t !== "";
-      if (rule.type === "containsText") return t.toLowerCase().includes(String(rule.text || "").toLowerCase());
-      if (rule.type === "notContainsText") return !t.toLowerCase().includes(String(rule.text || "").toLowerCase());
-      if (rule.type === "beginsWith") return t.toLowerCase().startsWith(String(rule.text || "").toLowerCase());
-      if (rule.type === "endsWith") return t.toLowerCase().endsWith(String(rule.text || "").toLowerCase());
-      if (rule.type === "cellIs" && Array.isArray(rule.formulae) && rule.formulae.length) {
-        const f1 = String(rule.formulae[0]).replace(/^"|"$/g, "");
-        const n1 = parseFloat(f1);
-        if (rule.operator === "equal") return (!isNaN(num) && !isNaN(n1)) ? num === n1 : t.toLowerCase() === f1.toLowerCase();
-        if (rule.operator === "notEqual") return (!isNaN(num) && !isNaN(n1)) ? num !== n1 : t.toLowerCase() !== f1.toLowerCase();
-        if (rule.operator === "greaterThan") return !isNaN(num) && !isNaN(n1) && num > n1;
-        if (rule.operator === "greaterThanOrEqual") return !isNaN(num) && !isNaN(n1) && num >= n1;
-        if (rule.operator === "lessThan") return !isNaN(num) && !isNaN(n1) && num < n1;
-        if (rule.operator === "lessThanOrEqual") return !isNaN(num) && !isNaN(n1) && num <= n1;
-        if (rule.operator === "between" && rule.formulae.length > 1) {
-          const n2 = parseFloat(String(rule.formulae[1]).replace(/^"|"$/g, ""));
-          return !isNaN(num) && !isNaN(n1) && !isNaN(n2) && num >= Math.min(n1, n2) && num <= Math.max(n1, n2);
-        }
+    function collectMerges(ws) {
+      const list = [];
+      const seen = new Set();
+      function addRange(sR, sC, eR, eC) {
+        if (!sR || !sC || !eR || !eC) return;
+        const r1 = Math.min(sR, eR), r2 = Math.max(sR, eR);
+        const c1 = Math.min(sC, eC), c2 = Math.max(sC, eC);
+        const key = `${r1},${c1}:${r2},${c2}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        list.push({ r1, c1, r2, c2 });
       }
-      return false;
-    }
-
-    function getCfStyle(ws, r, c, cell, text) {
-      const list = ws.conditionalFormattings;
-      if (!Array.isArray(list) || !list.length) return null;
-      let out = null;
-      for (const cf of list) {
-        const ranges = String(cf.ref || "").split(/\s+/).map(parseRange).filter(Boolean);
-        if (!ranges.some(rg => r >= rg.r1 && r <= rg.r2 && c >= rg.c1 && c <= rg.c2)) continue;
-        const rules = [...(cf.rules || [])].sort((a, b) => (a.priority || 99) - (b.priority || 99));
-        for (const rule of rules) {
-          if (rule.style && matchCfRule(rule, cell, text)) {
-            out = {
-              fill: rule.style.fill || out?.fill,
-              font: { ...(out?.font || {}), ...(rule.style.font || {}) }
-            };
-            if (rule.stopIfTrue) break;
+      for (const s of (ws.model?.merges || [])) {
+        const [a, b] = String(s).split(":");
+        const m1 = a?.match(/^([A-Z]+)(\d+)$/i), m2 = (b || a)?.match(/^([A-Z]+)(\d+)$/i);
+        if (m1 && m2) addRange(+m1[2], colNum(m1[1].toUpperCase()), +m2[2], colNum(m2[1].toUpperCase()));
+      }
+      if (ws._merges && typeof ws._merges === "object") {
+        for (const m of Object.values(ws._merges)) {
+          const md = m?.model || m;
+          if (md && md.top && md.left && md.bottom && md.right) {
+            addRange(md.top, md.left, md.bottom, md.right);
           }
         }
       }
-      return out;
+      return list;
     }
 
     function buildModel(ws, palette) {
@@ -392,17 +361,34 @@
       if (!maxR || !maxC) return null;
 
       const mStart = {}, mSkip = {};
-      for (const s of (ws.model?.merges || [])) {
-        const [a, b] = String(s).split(":");
-        const m1 = a?.match(/^([A-Z]+)(\d+)$/i), m2 = b?.match(/^([A-Z]+)(\d+)$/i);
-        if (!m1 || !m2) continue;
-        const sC = colNum(m1[1].toUpperCase()), sR = +m1[2];
-        const eC = colNum(m2[1].toUpperCase()), eR = +m2[2];
-        if (sR > maxR && eR > maxR) continue;
-        if (eR > maxR) maxR = eR;
-        if (eC > maxC) maxC = eC;
-        mStart[`${sR},${sC}`] = { rs: eR - sR + 1, cs: eC - sC + 1 };
-        for (let r = sR; r <= eR; r++) for (let c = sC; c <= eC; c++) if (r !== sR || c !== sC) mSkip[`${r},${c}`] = true;
+      for (const mg of collectMerges(ws)) {
+        if (mg.r1 > maxR && mg.r2 > maxR) continue;
+        if (mg.r2 > maxR) maxR = mg.r2;
+        if (mg.c2 > maxC) maxC = mg.c2;
+        mStart[`${mg.r1},${mg.c1}`] = { rs: mg.r2 - mg.r1 + 1, cs: mg.c2 - mg.c1 + 1 };
+        for (let r = mg.r1; r <= mg.r2; r++) {
+          for (let c = mg.c1; c <= mg.c2; c++) {
+            if (r !== mg.r1 || c !== mg.c1) mSkip[`${r},${c}`] = true;
+          }
+        }
+      }
+
+      // Support Excel "Center Across Selection" (centerContinuous)
+      for (let r = 1; r <= maxR; r++) {
+        for (let c = 1; c <= maxC; c++) {
+          if (mSkip[`${r},${c}`] || mStart[`${r},${c}`]) continue;
+          const cell = ws.getCell(r, c);
+          if (cell.alignment?.horizontal === "centerContinuous" && cellText(cell).trim() !== "") {
+            let span = 1;
+            while (c + span <= maxC) {
+              const nxt = ws.getCell(r, c + span);
+              if (cellText(nxt).trim() !== "" || mSkip[`${r},${c + span}`] || mStart[`${r},${c + span}`]) break;
+              mSkip[`${r},${c + span}`] = true;
+              span++;
+            }
+            if (span > 1) mStart[`${r},${c}`] = { rs: 1, cs: span, centerForced: true };
+          }
+        }
       }
 
       let headEnd = 0;
@@ -431,10 +417,9 @@
           const cm = ws.getColumn(c);
           if (cm?.hidden || mSkip[`${r},${c}`]) continue;
           const cell = ws.getCell(r, c), text = cellText(cell), sp = mStart[`${r},${c}`] || { rs: 1, cs: 1 };
-          const cf = getCfStyle(ws, r, c, cell, text);
 
-          const fillObj = (cf?.fill?.type ? cf.fill : null) || (cell.fill?.type ? cell.fill : null) || (ro?.fill?.type ? ro.fill : null) || (cm?.fill?.type ? cm.fill : null);
-          const fontObj = { ...(cm?.font || {}), ...(ro?.font || {}), ...(cell.font || {}), ...(cf?.font || {}) };
+          const fillObj = (cell.fill?.type ? cell.fill : null) || (ro?.fill?.type ? ro.fill : null) || (cm?.fill?.type ? cm.fill : null);
+          const fontObj = { ...(cm?.font || {}), ...(ro?.font || {}), ...(cell.font || {}) };
           const alignObj = { ...(cm?.alignment || {}), ...(ro?.alignment || {}), ...(cell.alignment || {}) };
 
           let st = "", bg = null;
@@ -461,7 +446,8 @@
           st += `border-top:${bt || grid};border-bottom:${bb || grid};border-left:${bl || grid};border-right:${br || grid};`;
 
           const wrap = Boolean(alignObj.wrapText || text.includes("\n"));
-          if (alignObj.horizontal) st += `text-align:${alignObj.horizontal};`;
+          if (sp.centerForced || alignObj.horizontal === "centerContinuous") st += "text-align:center;";
+          else if (alignObj.horizontal) st += `text-align:${alignObj.horizontal};`;
           if (alignObj.vertical) st += `vertical-align:${alignObj.vertical};`;
           if (wrap) st += "white-space:pre-wrap;word-break:break-word;";
           if (!st.includes("text-align:")) {
@@ -470,9 +456,9 @@
             else if (typeof v === "boolean") st += "text-align:center;";
           }
 
-          if (!wrap && text.trim() !== "" && c + sp.cs <= maxC) {
-            const nextCell = ws.getCell(r, c + sp.cs);
-            if (cellText(nextCell).trim() === "" && !mSkip[`${r},${c + sp.cs}`]) {
+          if (!wrap && sp.cs === 1 && !st.includes("text-align:center") && !st.includes("text-align:right") && text.trim() !== "" && c + 1 <= maxC) {
+            const nextCell = ws.getCell(r, c + 1);
+            if (cellText(nextCell).trim() === "" && !mSkip[`${r},${c + 1}`]) {
               st += "overflow:visible;position:relative;z-index:2;";
             }
           }
