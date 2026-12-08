@@ -4,11 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Live Excel Sheet</title>
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
   <style>
     * { box-sizing: border-box; font-family: Calibri, "Segoe UI", Arial, sans-serif; }
     body { margin: 0; padding: 8px; background: #eef2f6; color: #111827; }
-    .container { max-width: 1280px; margin: 0 auto; background: #ffffff; border-radius: 8px; padding: 12px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06); }
+    .container { max-width: 1360px; margin: 0 auto; background: #ffffff; border-radius: 8px; padding: 12px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06); }
     .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
     h1 { margin: 0; font-size: 1.15rem; font-weight: 700; color: #0f172a; }
     .actions { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -20,11 +20,12 @@
     .status { font-size: 0.8rem; color: #475569; font-weight: 600; }
     .status.live { color: #15803d; }
     .status.error { color: #dc2626; }
+    .sheet-tabs { display: flex; gap: 4px; overflow-x: auto; margin-bottom: 6px; }
+    .sheet-tab { padding: 5px 12px; border: 1px solid #cbd5e1; background: #f8fafc; color: #334155; border-radius: 5px; font-size: 0.82rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+    .sheet-tab.active { background: #15803d; color: #ffffff; border-color: #15803d; }
     .table-wrap { overflow: auto; max-height: 78vh; border: 1px solid #8c8c8c; background: #ffffff; }
     table { border-collapse: collapse; font-size: 12.5px; width: max-content; min-width: 100%; }
-    td, th { border: 1px solid #bfbfbf; padding: 5px 8px; vertical-align: middle; white-space: nowrap; }
-    tr.excel-banner td { font-size: 13.5px; font-weight: 700; text-align: center; background: #f8fafc; padding: 7px 10px; border-bottom: 1px solid #8c8c8c; }
-    tr.excel-header td { font-weight: 700; text-align: center; background: #e2efda; white-space: normal; border-bottom: 2px solid #8c8c8c; }
+    td { border: 1px solid #d4d4d4; padding: 4px 8px; vertical-align: middle; white-space: nowrap; }
     tbody tr:hover td { filter: brightness(0.97); }
     .empty { padding: 28px 14px; text-align: center; color: #64748b; font-size: 0.9rem; }
   </style>
@@ -34,7 +35,7 @@
     <div class="header">
       <h1>Live Excel Sheet</h1>
       <div class="actions">
-        <button class="btn-refresh" onclick="loadData()">Refresh</button>
+        <button class="btn-refresh" onclick="loadData(false)">Refresh</button>
         <button class="btn-download" onclick="downloadExcel()">Download Excel (.xlsx)</button>
       </div>
     </div>
@@ -42,6 +43,7 @@
       <input type="text" id="searchBox" placeholder="Search name or details..." />
       <span class="status" id="statusText">Loading live data...</span>
     </div>
+    <div class="sheet-tabs" id="sheetTabs" style="display:none;"></div>
     <div class="table-wrap" id="tableContainer">
       <div class="empty">Loading Excel sheet...</div>
     </div>
@@ -49,197 +51,339 @@
 
   <script>
     const SHEET_ID = "1qQkAMy0KgTKnLVaYJ59D61mEqGpHjrJIy5pitXC5vuQ";
-    let sheetModel = null;
+    let workbookModels = [];
+    let activeSheetIndex = 0;
+    let lastRenderedHtml = "";
 
-    function hexFromColor(colorObj) {
-      if (!colorObj || !colorObj.rgb) return null;
-      const rgb = String(colorObj.rgb).trim();
-      if (rgb.length === 8) return "#" + rgb.slice(2);
-      if (rgb.length === 6) return "#" + rgb;
+    const THEME_COLORS = [
+      "FFFFFF", "000000", "E7E6E6", "44546A", "4472C4",
+      "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47"
+    ];
+
+    const INDEXED_COLORS = [
+      "#000000", "#FFFFFF", "#FF0000", "#00FF00", "#0000FF", "#FFFF00", "#FF00FF", "#00FFFF",
+      "#000000", "#FFFFFF", "#FF0000", "#00FF00", "#0000FF", "#FFFF00", "#FF00FF", "#00FFFF",
+      "#800000", "#008000", "#000080", "#808000", "#800080", "#008080", "#C0C0C0", "#808080",
+      "#9999FF", "#993366", "#FFFFCC", "#CCFFFF", "#660066", "#FF8080", "#0066CC", "#CCCCFF",
+      "#000080", "#FF00FF", "#FFFF00", "#00FFFF", "#800080", "#800000", "#008080", "#0000FF",
+      "#00CCFF", "#CCFFFF", "#CCFFCC", "#FFFF99", "#99CCFF", "#FF99CC", "#CC99FF", "#FFCC99",
+      "#3366FF", "#33CCCC", "#99CC00", "#FFCC00", "#FF9900", "#FF6600", "#666699", "#969696",
+      "#003366", "#339966", "#003300", "#333300", "#993300", "#993366", "#333399", "#333333"
+    ];
+
+    function applyTint(hex, tint) {
+      if (!tint) return "#" + hex;
+      let r = parseInt(hex.slice(0, 2), 16);
+      let g = parseInt(hex.slice(2, 4), 16);
+      let b = parseInt(hex.slice(4, 6), 16);
+      if (tint > 0) {
+        r = Math.round(r + (255 - r) * tint);
+        g = Math.round(g + (255 - g) * tint);
+        b = Math.round(b + (255 - b) * tint);
+      } else {
+        r = Math.round(r * (1 + tint));
+        g = Math.round(g * (1 + tint));
+        b = Math.round(b * (1 + tint));
+      }
+      const toHex = n => Math.min(255, Math.max(0, n)).toString(16).padStart(2, "0");
+      return "#" + toHex(r) + toHex(g) + toHex(b);
+    }
+
+    function resolveExcelColor(colorObj) {
+      if (!colorObj) return null;
+      if (colorObj.argb) {
+        const argb = String(colorObj.argb).trim();
+        if (argb.length === 8) {
+          if (argb.slice(0, 2).toUpperCase() === "00") return null;
+          return "#" + argb.slice(2);
+        }
+        if (argb.length === 6) return "#" + argb;
+      }
+      if (colorObj.theme !== undefined && THEME_COLORS[colorObj.theme]) {
+        return applyTint(THEME_COLORS[colorObj.theme], colorObj.tint || 0);
+      }
+      if (colorObj.indexed !== undefined && INDEXED_COLORS[colorObj.indexed]) {
+        return INDEXED_COLORS[colorObj.indexed];
+      }
       return null;
     }
 
-    function escapeHtml(str) {
-      return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    function borderSideToCss(side) {
+      if (!side || !side.style) return null;
+      const map = {
+        thin: "1px solid",
+        hair: "1px solid",
+        dotted: "1px dotted",
+        dashed: "1px dashed",
+        dashDot: "1px dashed",
+        dashDotDot: "1px dashed",
+        medium: "2px solid",
+        mediumDashed: "2px dashed",
+        mediumDashDot: "2px dashed",
+        mediumDashDotDot: "2px dashed",
+        thick: "3px solid",
+        double: "3px double"
+      };
+      const line = map[side.style] || "1px solid";
+      const color = resolveExcelColor(side.color) || "#000000";
+      return `${line} ${color}`;
     }
 
-    function parseCSV(text) {
-      const rows = [];
-      let row = [], cell = "", inQuotes = false;
-      for (let i = 0; i < text.length; i++) {
-        const ch = text[i], next = text[i + 1];
-        if (ch === '"' && inQuotes && next === '"') { cell += '"'; i++; }
-        else if (ch === '"') { inQuotes = !inQuotes; }
-        else if (ch === ',' && !inQuotes) { row.push(cell); cell = ""; }
-        else if ((ch === '\n' || (ch === '\r' && next === '\n')) && !inQuotes) {
-          if (ch === '\r') i++;
-          row.push(cell); rows.push(row); row = []; cell = "";
-        } else { cell += ch; }
+    function escapeHtml(str, preserveNewlines) {
+      let out = String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+      if (preserveNewlines) out = out.replace(/\r?\n/g, "<br>");
+      return out;
+    }
+
+    function formatDateUTC(d, fmt) {
+      const monthsShort = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      const dd = String(d.getUTCDate()).padStart(2, "0");
+      const m = d.getUTCMonth() + 1;
+      const mm = String(m).padStart(2, "0");
+      const mmm = monthsShort[d.getUTCMonth()];
+      const yyyy = String(d.getUTCFullYear());
+      const yy = yyyy.slice(-2);
+      const hh = String(d.getUTCHours()).padStart(2, "0");
+      const min = String(d.getUTCMinutes()).padStart(2, "0");
+      if (!fmt) return `${dd}/${mm}/${yyyy}`;
+      const f = String(fmt).toLowerCase();
+      if (f.includes("h") && !f.includes("d") && !f.includes("y")) return `${hh}:${min}`;
+      if (f.includes("mmm")) return `${dd}-${mmm}-${yyyy}`;
+      if (f.includes("yy") && !f.includes("yyyy")) return `${dd}/${mm}/${yy}`;
+      return `${dd}/${mm}/${yyyy}`;
+    }
+
+    function formatNumberByFmt(num, fmt) {
+      if (typeof num !== "number" || !isFinite(num)) return String(num);
+      if (!fmt || fmt === "General") {
+        return Number.isInteger(num) ? String(num) : String(Math.round(num * 10000) / 10000);
       }
-      if (cell.length > 0 || row.length > 0) { row.push(cell); rows.push(row); }
-      return rows.filter(r => r.some(c => c.trim() !== ""));
+      const primary = String(fmt).split(";")[0];
+      if (primary.includes("%")) {
+        const pct = num * 100;
+        const decMatch = primary.match(/\.([0#]+)/);
+        const dec = decMatch ? decMatch[1].length : 0;
+        return pct.toFixed(dec) + "%";
+      }
+      const decMatch = primary.match(/\.([0#]+)/);
+      const decimals = decMatch ? decMatch[1].length : 0;
+      const useComma = primary.includes(",");
+      if (useComma) {
+        return num.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+      }
+      return decimals > 0 ? num.toFixed(decimals) : String(Math.round(num));
     }
 
-    function buildModelFromWorksheet(ws) {
-      const ref = ws["!ref"];
-      if (!ref) return null;
-      const range = XLSX.utils.decode_range(ref);
-      const merges = ws["!merges"] || [];
-      const colInfo = ws["!cols"] || [];
+    function getCellDisplayText(cell) {
+      if (!cell || cell.value === null || cell.value === undefined) return "";
+      let v = cell.value;
+      const fmt = cell.numFmt || "";
 
-      let lastDataRow = range.s.r;
-      let lastDataCol = range.s.c;
-      for (let r = range.s.r; r <= range.e.r; r++) {
-        for (let c = range.s.c; c <= range.e.c; c++) {
-          const cell = ws[XLSX.utils.encode_cell({ r, c })];
-          if (cell && cell.v !== undefined && String(cell.v).trim() !== "") {
-            if (r > lastDataRow) lastDataRow = r;
-            if (c > lastDataCol) lastDataCol = c;
-          }
+      if (v instanceof Date) {
+        return formatDateUTC(v, fmt);
+      }
+      if (typeof v === "object") {
+        if (v.richText && Array.isArray(v.richText)) {
+          return v.richText.map(p => p.text || "").join("");
         }
+        if (v.error) return String(v.error);
+        if (v.result !== undefined && v.result !== null) {
+          if (v.result instanceof Date) return formatDateUTC(v.result, fmt);
+          if (typeof v.result === "number") return formatNumberByFmt(v.result, fmt);
+          if (typeof v.result === "object" && v.result.error) return String(v.result.error);
+          return String(v.result);
+        }
+        if (v.text !== undefined) return String(v.text);
       }
+      if (typeof v === "number") {
+        return formatNumberByFmt(v, fmt);
+      }
+      return String(v);
+    }
+
+    function colLettersToNum(letters) {
+      let num = 0;
+      for (let i = 0; i < letters.length; i++) {
+        num = num * 26 + (letters.charCodeAt(i) - 64);
+      }
+      return num;
+    }
+
+    function parseMergeRange(rangeStr) {
+      const parts = String(rangeStr).split(":");
+      if (parts.length !== 2) return null;
+      const m1 = parts[0].match(/^([A-Z]+)(\d+)$/i);
+      const m2 = parts[1].match(/^([A-Z]+)(\d+)$/i);
+      if (!m1 || !m2) return null;
+      return {
+        sCol: colLettersToNum(m1[1].toUpperCase()),
+        sRow: parseInt(m1[2], 10),
+        eCol: colLettersToNum(m2[1].toUpperCase()),
+        eRow: parseInt(m2[2], 10)
+      };
+    }
+
+    function buildModelFromExcelJS(ws) {
+      let lastDataRow = 0;
+      let lastDataCol = 0;
+
+      ws.eachRow({ includeEmpty: false }, (row, rNum) => {
+        row.eachCell({ includeEmpty: false }, (cell, cNum) => {
+          const txt = getCellDisplayText(cell).trim();
+          const hasBg = cell.fill && cell.fill.type === "pattern" && cell.fill.pattern !== "none" && resolveExcelColor(cell.fill.fgColor);
+          if (txt !== "" || hasBg) {
+            if (rNum > lastDataRow) lastDataRow = rNum;
+            if (cNum > lastDataCol) lastDataCol = cNum;
+          }
+        });
+      });
+
+      if (lastDataRow === 0 || lastDataCol === 0) return null;
 
       const mergeStart = {};
       const mergeSkip = {};
-      for (const m of merges) {
-        if (m.s.r > lastDataRow) continue;
-        const endC = Math.min(m.e.c, lastDataCol);
-        const endR = Math.min(m.e.r, lastDataRow);
-        mergeStart[`${m.s.r},${m.s.c}`] = {
-          rowspan: endR - m.s.r + 1,
-          colspan: endC - m.s.c + 1
+      const merges = (ws.model && ws.model.merges) ? ws.model.merges : [];
+
+      for (const mStr of merges) {
+        const m = parseMergeRange(mStr);
+        if (!m || m.sRow > lastDataRow) continue;
+        const endR = Math.min(m.eRow, lastDataRow);
+        const endC = Math.min(m.eCol, lastDataCol);
+        mergeStart[`${m.sRow},${m.sCol}`] = {
+          rowspan: endR - m.sRow + 1,
+          colspan: endC - m.sCol + 1
         };
-        for (let r = m.s.r; r <= endR; r++) {
-          for (let c = m.s.c; c <= endC; c++) {
-            if (r !== m.s.r || c !== m.s.c) {
+        for (let r = m.sRow; r <= endR; r++) {
+          for (let c = m.sCol; c <= endC; c++) {
+            if (r !== m.sRow || c !== m.sCol) {
               mergeSkip[`${r},${c}`] = true;
             }
           }
         }
       }
 
+      let headerEndIdx = 0;
+      for (let r = 1; r <= Math.min(lastDataRow, 6); r++) {
+        let rowStr = "";
+        for (let c = 1; c <= lastDataCol; c++) {
+          rowStr += " " + getCellDisplayText(ws.getCell(r, c)).toUpperCase();
+        }
+        if (rowStr.includes("NAME") || rowStr.includes("S.NO") || rowStr.includes("SL")) {
+          headerEndIdx = r - 1;
+          break;
+        }
+      }
+
       const rows = [];
-      for (let r = range.s.r; r <= lastDataRow; r++) {
+      for (let r = 1; r <= lastDataRow; r++) {
+        const rowObj = ws.getRow(r);
+        if (rowObj && rowObj.hidden) continue;
+
         const cells = [];
-        for (let c = range.s.c; c <= lastDataCol; c++) {
+        for (let c = 1; c <= lastDataCol; c++) {
+          const colMeta = ws.getColumn(c);
+          if (colMeta && colMeta.hidden) continue;
+
           const key = `${r},${c}`;
           if (mergeSkip[key]) continue;
-          const cell = ws[XLSX.utils.encode_cell({ r, c })];
-          const text = cell ? (cell.w !== undefined ? String(cell.w) : (cell.v !== undefined ? String(cell.v) : "")) : "";
+
+          const cell = ws.getCell(r, c);
+          const text = getCellDisplayText(cell);
           const span = mergeStart[key] || { rowspan: 1, colspan: 1 };
 
           let style = "";
-          if (cell && cell.s) {
-            const s = cell.s;
-            if (s.fill && s.fill.patternType && s.fill.patternType !== "none") {
-              const bg = hexFromColor(s.fill.fgColor);
-              if (bg && bg.toLowerCase() !== "#000000") style += `background:${bg};`;
+          if (cell.fill && cell.fill.type === "pattern" && cell.fill.pattern !== "none") {
+            const bg = resolveExcelColor(cell.fill.fgColor);
+            if (bg) style += `background-color:${bg};`;
+          }
+
+          if (cell.font) {
+            if (cell.font.bold) style += "font-weight:700;";
+            if (cell.font.italic) style += "font-style:italic;";
+            if (cell.font.underline) style += "text-decoration:underline;";
+            if (cell.font.size) style += `font-size:${Math.min(Math.max(cell.font.size, 10), 22)}px;`;
+            const fg = resolveExcelColor(cell.font.color);
+            if (fg) style += `color:${fg};`;
+          }
+
+          if (cell.border) {
+            const bt = borderSideToCss(cell.border.top);
+            const bb = borderSideToCss(cell.border.bottom);
+            const bl = borderSideToCss(cell.border.left);
+            const br = borderSideToCss(cell.border.right);
+            if (bt) style += `border-top:${bt};`;
+            if (bb) style += `border-bottom:${bb};`;
+            if (bl) style += `border-left:${bl};`;
+            if (br) style += `border-right:${br};`;
+          }
+
+          let wrap = false;
+          if (cell.alignment) {
+            if (cell.alignment.horizontal) style += `text-align:${cell.alignment.horizontal};`;
+            if (cell.alignment.vertical) style += `vertical-align:${cell.alignment.vertical};`;
+            if (cell.alignment.wrapText || text.includes("\n")) {
+              style += "white-space:pre-wrap;";
+              wrap = true;
             }
-            if (s.font) {
-              if (s.font.bold) style += "font-weight:700;";
-              if (s.font.italic) style += "font-style:italic;";
-              const fg = hexFromColor(s.font.color);
-              if (fg) style += `color:${fg};`;
-            }
-            if (s.alignment && s.alignment.horizontal) {
-              style += `text-align:${s.alignment.horizontal};`;
-            }
-            if (s.alignment && s.alignment.wrapText) {
-              style += "white-space:normal;";
-            }
+          } else if (text.includes("\n")) {
+            style += "white-space:pre-wrap;";
+            wrap = true;
           }
 
           if (!style.includes("text-align:")) {
             const trimmed = text.trim();
             if (span.colspan > 2) style += "text-align:center;";
             else if (/^-?\d+(\.\d+)?$/.test(trimmed.replace(/,/g, ""))) {
-              style += (c === range.s.c && trimmed.length <= 4) ? "text-align:center;" : "text-align:right;";
+              style += (c === 1 && trimmed.length <= 4) ? "text-align:center;" : "text-align:right;";
             }
           }
 
-          if (colInfo[c] && colInfo[c].wch && span.colspan === 1) {
-            const px = Math.min(Math.max(Math.round(colInfo[c].wch * 7.5), 42), 260);
+          if (colMeta && colMeta.width && span.colspan === 1) {
+            const px = Math.min(Math.max(Math.round(colMeta.width * 7.5), 40), 280);
             style += `min-width:${px}px;`;
           }
 
-          cells.push({ text, rowspan: span.rowspan, colspan: span.colspan, style });
+          cells.push({ text, rowspan: span.rowspan, colspan: span.colspan, style, wrap });
         }
-        rows.push({ rowIndex: r, cells });
+
+        const heightStyle = (rowObj && rowObj.height) ? `height:${Math.round(rowObj.height * 1.3)}px;` : "";
+        rows.push({
+          rowIndex: r - 1,
+          heightStyle,
+          cells
+        });
       }
 
-      let headerEndRow = range.s.r;
-      for (let i = 0; i < Math.min(rows.length, 6); i++) {
-        const joined = rows[i].cells.map(x => x.text.toUpperCase()).join(" ");
-        if (joined.includes("NAME") || joined.includes("S.NO") || joined.includes("SL")) {
-          headerEndRow = i;
-          break;
-        }
-      }
-
-      return { rows, headerEndRow, totalCols: lastDataCol - range.s.c + 1 };
+      return { name: ws.name, rows, headerEndRow: headerEndIdx };
     }
 
-    function buildModelFromCSV(csvRows) {
-      let rows = csvRows.map(r => [...r]);
-      if (rows.length > 0 && rows[0][0]) {
-        const match = rows[0][0].match(/^(.+?)\s+(S\.?\s*NO\.?|SL\.?\s*NO\.?)$/i);
-        if (match) {
-          const title = match[1].trim();
-          rows[0][0] = match[2].trim();
-          rows.unshift([title]);
-        }
+    function renderTabs() {
+      const tabsEl = document.getElementById("sheetTabs");
+      if (workbookModels.length <= 1) {
+        tabsEl.style.display = "none";
+        return;
       }
+      tabsEl.style.display = "flex";
+      tabsEl.innerHTML = workbookModels.map((m, i) =>
+        `<button class="sheet-tab ${i === activeSheetIndex ? "active" : ""}" onclick="switchSheet(${i})">${escapeHtml(m.name, false)}</button>`
+      ).join("");
+    }
 
-      let totalCols = 1;
-      for (const r of rows) {
-        for (let c = r.length - 1; c >= 0; c--) {
-          if (r[c] && r[c].trim() !== "") {
-            if (c + 1 > totalCols) totalCols = c + 1;
-            break;
-          }
-        }
-      }
-
-      let headerEndRow = 0;
-      for (let i = 0; i < Math.min(rows.length, 5); i++) {
-        const nonEmpty = rows[i].filter(c => c && c.trim() !== "");
-        if (nonEmpty.length === 1 && totalCols >= 3) {
-          headerEndRow = i + 1;
-        } else {
-          break;
-        }
-      }
-
-      const modelRows = rows.map((r, idx) => {
-        const nonEmpty = r.filter(c => c && c.trim() !== "");
-        if (idx < headerEndRow && nonEmpty.length === 1) {
-          return {
-            rowIndex: idx,
-            isBanner: true,
-            cells: [{ text: nonEmpty[0], rowspan: 1, colspan: totalCols, style: "text-align:center;font-weight:700;background:#f8fafc;font-size:13.5px;" }]
-          };
-        }
-        const cells = [];
-        for (let c = 0; c < totalCols; c++) {
-          const text = r[c] || "";
-          const trimmed = text.trim();
-          let style = "";
-          if (idx === headerEndRow) {
-            style = "text-align:center;font-weight:700;background:#e2efda;white-space:normal;";
-          } else if (/^-?\d+(\.\d+)?$/.test(trimmed.replace(/,/g, ""))) {
-            style = (c === 0 && trimmed.length <= 4) ? "text-align:center;" : "text-align:right;";
-          }
-          cells.push({ text, rowspan: 1, colspan: 1, style });
-        }
-        return { rowIndex: idx, isHeader: idx === headerEndRow, cells };
-      });
-
-      return { rows: modelRows, headerEndRow, totalCols };
+    function switchSheet(idx) {
+      activeSheetIndex = idx;
+      lastRenderedHtml = "";
+      renderTabs();
+      renderSheet();
     }
 
     function renderSheet() {
       const container = document.getElementById("tableContainer");
-      if (!sheetModel || !sheetModel.rows || sheetModel.rows.length === 0) {
+      const model = workbookModels[activeSheetIndex];
+      if (!model || !model.rows || model.rows.length === 0) {
         container.innerHTML = '<div class="empty">No data found in sheet.</div>';
         return;
       }
@@ -247,97 +391,77 @@
       const q = document.getElementById("searchBox").value.toLowerCase().trim();
       let html = "<table><tbody>";
 
-      sheetModel.rows.forEach((rowObj, idx) => {
-        const isTop = idx <= sheetModel.headerEndRow;
+      model.rows.forEach((rowObj, idx) => {
+        const isTop = idx <= model.headerEndRow;
         if (!isTop && q) {
           const match = rowObj.cells.some(c => c.text.toLowerCase().includes(q));
           if (!match) return;
         }
-        let trClass = "";
-        if (rowObj.isBanner || (idx < sheetModel.headerEndRow && rowObj.cells.length === 1)) trClass = ' class="excel-banner"';
-        else if (rowObj.isHeader || idx === sheetModel.headerEndRow) trClass = ' class="excel-header"';
-
-        html += `<tr${trClass}>`;
+        const trStyle = rowObj.heightStyle ? ` style="${rowObj.heightStyle}"` : "";
+        html += `<tr${trStyle}>`;
         for (const cell of rowObj.cells) {
           const rs = cell.rowspan > 1 ? ` rowspan="${cell.rowspan}"` : "";
           const cs = cell.colspan > 1 ? ` colspan="${cell.colspan}"` : "";
           const st = cell.style ? ` style="${cell.style}"` : "";
-          html += `<td${rs}${cs}${st}>${escapeHtml(cell.text)}</td>`;
+          html += `<td${rs}${cs}${st}>${escapeHtml(cell.text, cell.wrap)}</td>`;
         }
         html += "</tr>";
       });
 
       html += "</tbody></table>";
-      container.innerHTML = html;
-    }
 
-    async function tryLoadXlsx() {
-      if (typeof XLSX === "undefined") throw new Error("XLSX not loaded");
-      const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=xlsx&_cb=${Date.now()}`;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 12000);
-      const res = await fetch(url, { signal: controller.signal });
-      clearTimeout(timer);
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      const buf = await res.arrayBuffer();
-      const wb = XLSX.read(buf, { type: "array", cellStyles: true, cellNF: true });
-      let targetName = wb.SheetNames[0];
-      for (const name of wb.SheetNames) {
-        const sample = XLSX.utils.sheet_to_csv(wb.Sheets[name]).slice(0, 500).toUpperCase();
-        if (sample.includes("BARZEL") || sample.includes("SALARY") || sample.includes("S.NO")) {
-          targetName = name;
-          break;
-        }
+      if (html !== lastRenderedHtml) {
+        const prevTop = container.scrollTop;
+        const prevLeft = container.scrollLeft;
+        container.innerHTML = html;
+        container.scrollTop = prevTop;
+        container.scrollLeft = prevLeft;
+        lastRenderedHtml = html;
       }
-      const model = buildModelFromWorksheet(wb.Sheets[targetName]);
-      if (!model || !model.rows.length) throw new Error("Empty workbook");
-      return model;
     }
 
-    async function tryLoadCsv() {
-      const urls = [
-        `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=694096977`,
-        `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv`,
-        `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&gid=694096977&headers=0`,
-        `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=0`
-      ];
-      for (const u of urls) {
-        try {
-          const sep = u.includes("?") ? "&" : "?";
-          const res = await fetch(u + sep + "_cb=" + Date.now());
-          if (!res.ok) continue;
-          const text = await res.text();
-          if (text.trim().startsWith("<!DOCTYPE") || text.trim().startsWith("<html")) continue;
-          const parsed = parseCSV(text);
-          if (parsed && parsed.length > 0) {
-            return buildModelFromCSV(parsed);
-          }
-        } catch (e) {}
-      }
-      throw new Error("CSV failed");
-    }
-
-    async function loadData() {
+    async function loadData(silent = false) {
       const statusEl = document.getElementById("statusText");
-      statusEl.className = "status";
-      statusEl.textContent = "Loading live data...";
+      if (!silent) {
+        statusEl.className = "status";
+        statusEl.textContent = "Syncing live Excel...";
+      }
       try {
-        sheetModel = await tryLoadXlsx();
-        renderSheet();
-        statusEl.className = "status live";
-        statusEl.textContent = "Live • Exact Excel View";
-        return;
-      } catch (e) {}
+        if (typeof ExcelJS === "undefined") throw new Error("ExcelJS missing");
+        const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=xlsx&_cb=${Date.now()}`;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 14000);
+        const res = await fetch(url, { signal: controller.signal, cache: "no-store" });
+        clearTimeout(timer);
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const buf = await res.arrayBuffer();
 
-      try {
-        sheetModel = await tryLoadCsv();
+        const wb = new ExcelJS.Workbook();
+        await wb.xlsx.load(buf);
+
+        const models = [];
+        for (const ws of wb.worksheets) {
+          if (ws.state === "hidden" || ws.state === "veryHidden") continue;
+          const m = buildModelFromExcelJS(ws);
+          if (m && m.rows.length > 0) models.push(m);
+        }
+
+        if (models.length === 0) throw new Error("Empty workbook");
+        workbookModels = models;
+        if (activeSheetIndex >= workbookModels.length) activeSheetIndex = 0;
+
+        renderTabs();
         renderSheet();
+
+        const now = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
         statusEl.className = "status live";
-        statusEl.textContent = "Live • Auto-synced";
+        statusEl.textContent = `Live • Updated ${now}`;
       } catch (e) {
-        statusEl.className = "status error";
-        statusEl.textContent = "Could not load data";
-        document.getElementById("tableContainer").innerHTML = '<div class="empty">Unable to load sheet. Tap Refresh.</div>';
+        if (workbookModels.length === 0) {
+          statusEl.className = "status error";
+          statusEl.textContent = "Sync failed";
+          document.getElementById("tableContainer").innerHTML = '<div class="empty">Unable to load sheet. Please check internet and tap Refresh.</div>';
+        }
       }
     }
 
@@ -345,9 +469,17 @@
       window.location.href = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=xlsx`;
     }
 
-    document.getElementById("searchBox").addEventListener("input", renderSheet);
-    loadData();
-    setInterval(loadData, 60000);
+    document.getElementById("searchBox").addEventListener("input", () => {
+      lastRenderedHtml = "";
+      renderSheet();
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) loadData(true);
+    });
+
+    loadData(false);
+    setInterval(() => loadData(true), 15000);
   </script>
 </body>
 </html>
