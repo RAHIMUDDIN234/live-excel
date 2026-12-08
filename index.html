@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
-  <meta name="theme-color" content="#15803d" />
+  <meta name="theme-color" content="#14532d" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <title>Barzel Live Excel</title>
   <link rel="manifest" href="manifest.json" />
@@ -35,45 +35,44 @@
       display: flex;
       align-items: center;
       gap: 6px;
-      padding: 6px 8px;
+      padding: 5px 7px;
       background: #14532d;
       color: #fff;
-      min-height: 44px;
+      min-height: 46px;
       flex-shrink: 0;
       touch-action: none;
       user-select: none;
       z-index: 30;
-      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
     }
     #searchBox {
-      flex: 1;
-      max-width: 170px;
-      min-width: 72px;
+      flex: 0 0 88px;
+      width: 88px;
+      max-width: 88px;
       height: 32px;
-      padding: 0 9px;
+      padding: 0 7px;
       border: none;
       border-radius: 6px;
-      font-size: 13px;
+      font-size: 12.5px;
       outline: none;
       background: #ffffff;
       color: #111827;
       touch-action: manipulation;
     }
     .status {
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 700;
       color: #86efac;
       white-space: nowrap;
-      margin-left: auto;
+      margin-right: auto;
     }
     .status.error { color: #fecaca; }
     .btn {
       border: none;
       cursor: pointer;
-      height: 34px;
-      padding: 0 10px;
+      height: 36px;
       border-radius: 7px;
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 700;
       display: inline-flex;
       align-items: center;
@@ -88,27 +87,32 @@
       background: rgba(255, 255, 255, 0.18);
       color: #ffffff;
       padding: 0 8px;
+      height: 34px;
     }
     .btn-reload {
       background: #2563eb;
       color: #ffffff;
-      min-width: 38px;
-      padding: 0 10px;
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+      width: 44px;
+      min-width: 44px;
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.28);
     }
     .btn-download {
       background: #f59e0b;
       color: #111827;
-      min-width: 44px;
-      padding: 0 12px;
+      width: 52px;
+      min-width: 52px;
       font-weight: 800;
-      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.28);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.32);
     }
-    .btn svg {
-      width: 18px;
-      height: 18px;
+    .btn-reload svg {
+      width: 21px;
+      height: 21px;
       display: block;
-      flex-shrink: 0;
+    }
+    .btn-download svg {
+      width: 23px;
+      height: 23px;
+      display: block;
     }
     .tabs {
       display: flex;
@@ -205,16 +209,16 @@
       <span class="status" id="statusText">Live</span>
       <button class="btn btn-zoom" id="zoomBtn" onclick="toggleZoom()">100%</button>
       <button class="btn btn-reload" onclick="loadData(false)" title="Reload">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round">
           <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
           <polyline points="21 3 21 9 15 9"/>
         </svg>
       </button>
       <button class="btn btn-download" onclick="downloadExcel()" title="Download Excel">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
           <path d="M12 3v12"/>
-          <polyline points="7 10 12 15 17 10"/>
-          <path d="M5 20h14"/>
+          <polyline points="6.5 10 12 15.5 17.5 10"/>
+          <path d="M4 20h16"/>
         </svg>
       </button>
     </div>
@@ -435,11 +439,17 @@
         }
       }
 
-      let headEnd = 0;
-      for (let r = 1; r <= Math.min(maxR, 6); r++) {
-        let txt = "";
-        for (let c = 1; c <= maxC; c++) txt += " " + cellText(ws.getCell(r, c)).toUpperCase();
-        if (txt.includes("NAME") || txt.includes("S.NO") || txt.includes("SL") || txt.includes("SALARY") || txt.includes("SHOE")) { headEnd = r - 1; break; }
+      // Find which row starts the main multi-column table
+      let tableStartRow = 1;
+      for (let r = 1; r <= Math.min(maxR, 8); r++) {
+        let nonEmptyCount = 0;
+        for (let c = 1; c <= maxC; c++) {
+          if (cellText(ws.getCell(r, c)).trim() !== "") nonEmptyCount++;
+        }
+        if (nonEmptyCount >= 3) {
+          tableStartRow = r;
+          break;
+        }
       }
 
       const colWidths = [];
@@ -471,8 +481,8 @@
         const ro = ws.getRow(r);
         if (ro?.hidden) continue;
 
-        // Detect full-width title banner rows above table header
-        if (r <= headEnd) {
+        // Any row before the multi-column table with a single non-empty cell is a centered title banner
+        if (r < tableStartRow) {
           let nonEmpty = [];
           for (let c = 1; c <= maxC; c++) {
             const ct = cellText(ws.getCell(r, c)).trim();
@@ -498,7 +508,7 @@
               if (fontObj.size) bst += `font-size:${Math.round(fontObj.size * 1.333)}px;`;
               let fg = resolveColor(fontObj.color, palette, true);
               if ((!fg || fg === "#000000") && bg && isDarkHex(bg)) fg = "#FFFFFF";
-              if (fg) bst += `color:${fg};`;
+              if (fg) bst += `color:${fg} !important;`;
             }
             const wrap = Boolean(alignObj.wrapText || item.text.includes("\n"));
             const hAlign = alignObj.horizontal === "left" ? "flex-start" : (alignObj.horizontal === "right" ? "flex-end" : "center");
@@ -515,219 +525,4 @@
           const cell = ws.getCell(r, c), text = cellText(cell), sp = mStart[`${r},${c}`] || { rs: 1, cs: 1 };
 
           const fillObj = (cell.fill?.type ? cell.fill : null) || (ro?.fill?.type ? ro.fill : null) || (cm?.fill?.type ? cm.fill : null);
-          const fontObj = { ...(cm?.font || {}), ...(ro?.font || {}), ...(cell.font || {}) };
-          const alignObj = { ...(cm?.alignment || {}), ...(ro?.alignment || {}), ...(cell.alignment || {}) };
-
-          let st = "", bg = null;
-          if (fillObj?.type === "pattern" && fillObj.pattern !== "none") {
-            bg = resolveColor(fillObj.fgColor, palette, true) || resolveColor(fillObj.bgColor, palette, true);
-            if (bg) st += `background-color:${bg};`;
-          }
-          if (fontObj) {
-            if (fontObj.name) st += `font-family:"${fontObj.name}",Calibri,Arial,sans-serif;`;
-            if (fontObj.bold) st += "font-weight:700;";
-            if (fontObj.italic) st += "font-style:italic;";
-            if (fontObj.underline) st += "text-decoration:underline;";
-            if (fontObj.strike) st += "text-decoration:line-through;";
-            if (fontObj.size) st += `font-size:${Math.round(fontObj.size * 1.333)}px;`;
-            let fg = resolveColor(fontObj.color, palette, true);
-            if ((!fg || fg === "#000000") && bg && isDarkHex(bg)) fg = "#FFFFFF";
-            if (fg) st += `color:${fg};`;
-          }
-          const bt = borderCss(cell.border?.top, palette);
-          const bb = borderCss(cell.border?.bottom, palette);
-          const bl = borderCss(cell.border?.left, palette);
-          const br = borderCss(cell.border?.right, palette);
-          const grid = (showGrid && !bg) ? "1px solid #d9d9d9" : "none";
-          st += `border-top:${bt || grid};border-bottom:${bb || grid};border-left:${bl || grid};border-right:${br || grid};`;
-
-          const wrap = Boolean(alignObj.wrapText || text.includes("\n"));
-          if (alignObj.horizontal === "centerContinuous") st += "text-align:center;";
-          else if (alignObj.horizontal) st += `text-align:${alignObj.horizontal};`;
-          if (alignObj.vertical) st += `vertical-align:${alignObj.vertical};`;
-          if (wrap) st += "white-space:pre-wrap;word-break:break-word;";
-          if (!st.includes("text-align:")) {
-            const v = cell.value?.result !== undefined ? cell.value.result : cell.value;
-            if (typeof v === "number" || v instanceof Date) st += "text-align:right;";
-            else if (typeof v === "boolean" || sp.cs > 1) st += "text-align:center;";
-          }
-
-          cells.push({ html: renderRichHtml(cell, palette, wrap, bg), text, rs: sp.rs, cs: sp.cs, st });
-        }
-        const rowH = ro?.height ? Math.round(ro.height * 1.35) : 22;
-        rows.push({ h: `height:${rowH}px;`, cells });
-      }
-      return { name: ws.name, banners, rows, colWidths, totalWidth };
-    }
-
-    function applyZoom(anchor) {
-      const viewer = document.getElementById("viewer");
-      const sizer = document.getElementById("sizer");
-      const scaler = document.getElementById("scaler");
-      const box = scaler.querySelector(".sheet-box");
-      if (!box) return;
-
-      if (!tableW || !tableH) {
-        scaler.style.transform = "none";
-        tableW = box.offsetWidth;
-        tableH = box.offsetHeight;
-      }
-      const vw = viewer.clientWidth;
-      if (!tableW || !tableH || !vw) return;
-
-      baseScale = vw / tableW;
-      const s = baseScale * userZoom;
-      const sw = userZoom <= 1.001 ? vw : Math.round(tableW * s);
-      const sh = Math.round(tableH * s);
-
-      scaler.style.transform = `scale(${s})`;
-      sizer.style.width = sw + "px";
-      sizer.style.height = sh + "px";
-
-      if (userZoom > 1.01) {
-        viewer.classList.add("zoomed");
-        if (anchor) {
-          viewer.scrollLeft = Math.max(0, anchor.contentX * anchor.ratio - anchor.viewX);
-          viewer.scrollTop = Math.max(0, anchor.contentY * anchor.ratio - anchor.viewY);
-        }
-      } else {
-        userZoom = 1;
-        viewer.classList.remove("zoomed");
-        viewer.scrollLeft = 0;
-      }
-
-      document.getElementById("zoomBtn").textContent = Math.round(userZoom * 100) + "%";
-    }
-
-    function toggleZoom() {
-      const viewer = document.getElementById("viewer");
-      const vw = viewer.clientWidth;
-      const vh = viewer.clientHeight;
-      const prevZoom = userZoom;
-      userZoom = userZoom < 1.8 ? 2 : 1;
-      const ratio = userZoom / prevZoom;
-      applyZoom({
-        contentX: viewer.scrollLeft + vw / 2,
-        contentY: viewer.scrollTop + vh / 2,
-        viewX: vw / 2,
-        viewY: vh / 2,
-        ratio
-      });
-    }
-
-    (function setupPinchZoom() {
-      const viewer = document.getElementById("viewer");
-      let pinching = false, startDist = 0, startZoom = 1;
-
-      function dist(t1, t2) {
-        return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
-      }
-
-      viewer.addEventListener("touchstart", e => {
-        if (e.touches.length === 2) {
-          e.preventDefault();
-          pinching = true;
-          startDist = dist(e.touches[0], e.touches[1]);
-          startZoom = userZoom;
-        }
-      }, { passive: false });
-
-      viewer.addEventListener("touchmove", e => {
-        if (!pinching || e.touches.length !== 2) return;
-        e.preventDefault();
-        const currDist = dist(e.touches[0], e.touches[1]);
-        if (!startDist) return;
-        const nextZoom = Math.min(5, Math.max(1, startZoom * (currDist / startDist)));
-        const prevZoom = userZoom;
-        if (Math.abs(nextZoom - prevZoom) < 0.005) return;
-
-        const rect = viewer.getBoundingClientRect();
-        const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-        const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-        const viewX = midX - rect.left;
-        const viewY = midY - rect.top;
-
-        userZoom = nextZoom;
-        applyZoom({
-          contentX: viewer.scrollLeft + viewX,
-          contentY: viewer.scrollTop + viewY,
-          viewX,
-          viewY,
-          ratio: nextZoom / prevZoom
-        });
-      }, { passive: false });
-
-      viewer.addEventListener("touchend", e => {
-        if (e.touches.length < 2) pinching = false;
-      });
-      viewer.addEventListener("touchcancel", () => { pinching = false; });
-    })();
-
-    function render() {
-      const scaler = document.getElementById("scaler"), viewer = document.getElementById("viewer"), m = models[activeIdx];
-      if (!m?.rows?.length) { scaler.innerHTML = '<div class="empty">No data found.</div>'; return; }
-      const q = document.getElementById("searchBox").value.toLowerCase().trim();
-      const bannerHtml = (m.banners || []).map(b => `<div class="title-banner" style="${b.st}">${b.html}</div>`).join("");
-      const cols = m.colWidths.map(w => `<col style="width:${w}px;">`).join("");
-      let html = `<div class="sheet-box" style="width:${m.totalWidth}px;">${bannerHtml}<table style="width:${m.totalWidth}px;"><colgroup>${cols}</colgroup><tbody>`;
-      m.rows.forEach((r, i) => {
-        if (i > 0 && q && !r.cells.some(c => c.text.toLowerCase().includes(q))) return;
-        html += `<tr${r.h ? ` style="${r.h}"` : ""}>`;
-        for (const c of r.cells) html += `<td${c.rs>1?` rowspan="${c.rs}"`:""}${c.cs>1?` colspan="${c.cs}"`:""}${c.st?` style="${c.st}"`:""}>${c.html}</td>`;
-        html += "</tr>";
-      });
-      html += "</tbody></table></div>";
-      if (html !== lastHtml) {
-        const st = viewer.scrollTop, sl = viewer.scrollLeft;
-        scaler.innerHTML = html;
-        lastHtml = html;
-        tableW = 0;
-        tableH = 0;
-        requestAnimationFrame(() => {
-          applyZoom(null);
-          viewer.scrollTop = st;
-          if (userZoom > 1.01) viewer.scrollLeft = sl;
-        });
-      } else {
-        requestAnimationFrame(() => applyZoom(null));
-      }
-    }
-
-    async function loadData(silent) {
-      const st = document.getElementById("statusText");
-      if (!silent) { st.className = "status"; st.textContent = "Sync..."; }
-      try {
-        const res = await fetch(`https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=xlsx&_cb=${Date.now()}`, { cache: "no-store" });
-        if (!res.ok) throw 0;
-        const wb = new ExcelJS.Workbook();
-        await wb.xlsx.load(await res.arrayBuffer());
-        const palette = extractTheme(wb);
-        const list = [];
-        for (const ws of wb.worksheets) {
-          if (ws.state === "hidden" || ws.state === "veryHidden") continue;
-          const m = buildModel(ws, palette);
-          if (m) list.push(m);
-        }
-        if (!list.length) throw 0;
-        models = list;
-        if (activeIdx >= models.length) activeIdx = 0;
-        const tabs = document.getElementById("sheetTabs");
-        tabs.style.display = models.length > 1 ? "flex" : "none";
-        tabs.innerHTML = models.map((x, i) => `<button class="tab ${i===activeIdx?"active":""}" onclick="activeIdx=${i};userZoom=1;lastHtml='';render();loadData(true);">${esc(x.name, false)}</button>`).join("");
-        render();
-        st.className = "status";
-        st.textContent = "Live";
-      } catch (e) {
-        if (!models.length) { st.className = "status error"; st.textContent = "Offline"; }
-      }
-    }
-
-    function downloadExcel() { window.location.href = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=xlsx`; }
-    document.getElementById("searchBox").addEventListener("input", () => { lastHtml = ""; render(); });
-    window.addEventListener("resize", () => { tableW = 0; tableH = 0; applyZoom(null); });
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) loadData(true); });
-    loadData(false);
-    setInterval(() => loadData(true), 10000);
-  </script>
-</body>
-</html>
+          const fontObj = { ...(cm?.font || {}), ...(ro?.
