@@ -40,7 +40,7 @@
       flex-shrink: 0;
       touch-action: none;
       user-select: none;
-      z-index: 20;
+      z-index: 30;
     }
     #searchBox {
       flex: 1;
@@ -86,7 +86,7 @@
       flex-shrink: 0;
       touch-action: pan-x;
       user-select: none;
-      z-index: 20;
+      z-index: 30;
     }
     .tab {
       padding: 3px 10px;
@@ -134,7 +134,8 @@
     table {
       border-collapse: collapse;
       table-layout: fixed;
-      font-size: 14.66px;
+      font-size: 14.67px;
+      color: #000000;
       background: #ffffff;
     }
     td {
@@ -142,6 +143,7 @@
       vertical-align: bottom;
       white-space: nowrap;
       overflow: hidden;
+      line-height: 1.2;
     }
     .empty {
       width: 100vw;
@@ -176,7 +178,17 @@
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
 
     const DEFAULT_THEME = ["FFFFFF","000000","E7E6E6","44546A","4472C4","ED7D31","A5A5A5","FFC000","5B9BD5","70AD47","0563C1","954F72"];
-    const INDEXED = ["#000000","#FFFFFF","#FF0000","#00FF00","#0000FF","#FFFF00","#FF00FF","#00FFFF","#000000","#FFFFFF","#FF0000","#00FF00","#0000FF","#FFFF00","#FF00FF","#00FFFF","#800000","#008000","#000080","#808000","#800080","#008080","#C0C0C0","#808080","#9999FF","#993366","#FFFFCC","#CCFFFF","#660066","#FF8080","#0066CC","#CCCCFF","#000080","#FF00FF","#FFFF00","#00FFFF","#800080","#800000","#008080","#0000FF","#00CCFF","#CCFFFF","#CCFFCC","#FFFF99","#99CCFF","#FF99CC","#CC99FF","#FFCC99","#3366FF","#33CCCC","#99CC00","#FFCC00","#FF9900","#FF6600","#666699","#969696","#003366","#339966","#003300","#333300","#993300","#993366","#333399","#333333"];
+    const INDEXED = [
+      "#000000","#FFFFFF","#FF0000","#00FF00","#0000FF","#FFFF00","#FF00FF","#00FFFF",
+      "#000000","#FFFFFF","#FF0000","#00FF00","#0000FF","#FFFF00","#FF00FF","#00FFFF",
+      "#800000","#008000","#000080","#808000","#800080","#008080","#C0C0C0","#808080",
+      "#9999FF","#993366","#FFFFCC","#CCFFFF","#660066","#FF8080","#0066CC","#CCCCFF",
+      "#000080","#FF00FF","#FFFF00","#00FFFF","#800080","#800000","#008080","#0000FF",
+      "#00CCFF","#CCFFFF","#CCFFCC","#FFFF99","#99CCFF","#FF99CC","#CC99FF","#FFCC99",
+      "#3366FF","#33CCCC","#99CC00","#FFCC00","#FF9900","#FF6600","#666699","#969696",
+      "#003366","#339966","#003300","#333300","#993300","#993366","#333399","#333333",
+      "#000000","#FFFFFF"
+    ];
 
     function extractTheme(wb) {
       const palette = [...DEFAULT_THEME];
@@ -197,30 +209,40 @@
       return palette;
     }
 
-    function resolveColor(c, palette) {
+    function applyTint(hex, t) {
+      let r = parseInt(hex.slice(0,2),16), g = parseInt(hex.slice(2,4),16), b = parseInt(hex.slice(4,6),16);
+      if (t) {
+        r = t > 0 ? Math.round(r + (255 - r) * t) : Math.round(r * (1 + t));
+        g = t > 0 ? Math.round(g + (255 - g) * t) : Math.round(g * (1 + t));
+        b = t > 0 ? Math.round(b + (255 - b) * t) : Math.round(b * (1 + t));
+      }
+      const h = n => Math.min(255, Math.max(0, n)).toString(16).padStart(2, "0");
+      return "#" + h(r) + h(g) + h(b);
+    }
+
+    function resolveColor(c, palette, isOpaque) {
       if (!c) return null;
       if (c.argb) {
-        const a = String(c.argb).trim();
-        if (a.length === 8) return a.slice(0,2).toUpperCase() === "00" ? null : "#" + a.slice(2);
+        const a = String(c.argb).trim().toUpperCase();
+        if (a.length === 8) {
+          if (!isOpaque && a === "00000000") return null;
+          return "#" + a.slice(2);
+        }
         if (a.length === 6) return "#" + a;
       }
       if (c.theme !== undefined && palette[c.theme]) {
-        const hex = palette[c.theme], t = c.tint || 0;
-        let r = parseInt(hex.slice(0,2),16), g = parseInt(hex.slice(2,4),16), b = parseInt(hex.slice(4,6),16);
-        r = t > 0 ? Math.round(r + (255-r)*t) : Math.round(r*(1+t));
-        g = t > 0 ? Math.round(g + (255-g)*t) : Math.round(g*(1+t));
-        b = t > 0 ? Math.round(b + (255-b)*t) : Math.round(b*(1+t));
-        const h = n => Math.min(255,Math.max(0,n)).toString(16).padStart(2,"0");
-        return "#" + h(r) + h(g) + h(b);
+        return applyTint(palette[c.theme], c.tint || 0);
       }
-      if (c.indexed !== undefined && INDEXED[c.indexed]) return INDEXED[c.indexed];
+      if (c.indexed !== undefined && INDEXED[c.indexed]) {
+        return INDEXED[c.indexed];
+      }
       return null;
     }
 
     function borderCss(s, palette) {
       if (!s || !s.style) return null;
       const m = { thin:"1px solid", hair:"1px solid", dotted:"1px dotted", dashed:"1px dashed", medium:"2px solid", thick:"3px solid", double:"3px double" };
-      return `${m[s.style] || "1px solid"} ${resolveColor(s.color, palette) || "#000000"}`;
+      return `${m[s.style] || "1px solid"} ${resolveColor(s.color, palette, true) || "#000000"}`;
     }
 
     function esc(str, nl) {
@@ -270,12 +292,13 @@
           let s = "";
           const f = part.font;
           if (f) {
+            if (f.name) s += `font-family:"${f.name}",Calibri,Arial,sans-serif;`;
             if (f.bold) s += "font-weight:700;";
             if (f.italic) s += "font-style:italic;";
             if (f.underline) s += "text-decoration:underline;";
             if (f.strike) s += "text-decoration:line-through;";
             if (f.size) s += `font-size:${Math.round(f.size * 1.333)}px;`;
-            const c = resolveColor(f.color, palette);
+            const c = resolveColor(f.color, palette, true);
             if (c) s += `color:${c};`;
           }
           const t = esc(part.text || "", wrap);
@@ -287,12 +310,71 @@
 
     function colNum(l) { let n = 0; for (let i = 0; i < l.length; i++) n = n * 26 + (l.charCodeAt(i) - 64); return n; }
 
+    function parseRange(ref) {
+      const parts = String(ref || "").split(":");
+      const m1 = parts[0]?.match(/^([A-Z]+)(\d+)$/i);
+      const m2 = (parts[1] || parts[0])?.match(/^([A-Z]+)(\d+)$/i);
+      if (!m1 || !m2) return null;
+      return {
+        c1: colNum(m1[1].toUpperCase()), r1: +m1[2],
+        c2: colNum(m2[1].toUpperCase()), r2: +m2[2]
+      };
+    }
+
+    function matchCfRule(rule, cell, text) {
+      const raw = cell?.value?.result !== undefined ? cell.value.result : cell?.value;
+      const num = typeof raw === "number" ? raw : parseFloat(String(text).replace(/,/g, ""));
+      const t = String(text || "").trim();
+      if (rule.type === "containsBlanks") return t === "";
+      if (rule.type === "notContainsBlanks") return t !== "";
+      if (rule.type === "containsText") return t.toLowerCase().includes(String(rule.text || "").toLowerCase());
+      if (rule.type === "notContainsText") return !t.toLowerCase().includes(String(rule.text || "").toLowerCase());
+      if (rule.type === "beginsWith") return t.toLowerCase().startsWith(String(rule.text || "").toLowerCase());
+      if (rule.type === "endsWith") return t.toLowerCase().endsWith(String(rule.text || "").toLowerCase());
+      if (rule.type === "cellIs" && Array.isArray(rule.formulae) && rule.formulae.length) {
+        const f1 = String(rule.formulae[0]).replace(/^"|"$/g, "");
+        const n1 = parseFloat(f1);
+        if (rule.operator === "equal") return (!isNaN(num) && !isNaN(n1)) ? num === n1 : t.toLowerCase() === f1.toLowerCase();
+        if (rule.operator === "notEqual") return (!isNaN(num) && !isNaN(n1)) ? num !== n1 : t.toLowerCase() !== f1.toLowerCase();
+        if (rule.operator === "greaterThan") return !isNaN(num) && !isNaN(n1) && num > n1;
+        if (rule.operator === "greaterThanOrEqual") return !isNaN(num) && !isNaN(n1) && num >= n1;
+        if (rule.operator === "lessThan") return !isNaN(num) && !isNaN(n1) && num < n1;
+        if (rule.operator === "lessThanOrEqual") return !isNaN(num) && !isNaN(n1) && num <= n1;
+        if (rule.operator === "between" && rule.formulae.length > 1) {
+          const n2 = parseFloat(String(rule.formulae[1]).replace(/^"|"$/g, ""));
+          return !isNaN(num) && !isNaN(n1) && !isNaN(n2) && num >= Math.min(n1, n2) && num <= Math.max(n1, n2);
+        }
+      }
+      return false;
+    }
+
+    function getCfStyle(ws, r, c, cell, text) {
+      const list = ws.conditionalFormattings;
+      if (!Array.isArray(list) || !list.length) return null;
+      let out = null;
+      for (const cf of list) {
+        const ranges = String(cf.ref || "").split(/\s+/).map(parseRange).filter(Boolean);
+        if (!ranges.some(rg => r >= rg.r1 && r <= rg.r2 && c >= rg.c1 && c <= rg.c2)) continue;
+        const rules = [...(cf.rules || [])].sort((a, b) => (a.priority || 99) - (b.priority || 99));
+        for (const rule of rules) {
+          if (rule.style && matchCfRule(rule, cell, text)) {
+            out = {
+              fill: rule.style.fill || out?.fill,
+              font: { ...(out?.font || {}), ...(rule.style.font || {}) }
+            };
+            if (rule.stopIfTrue) break;
+          }
+        }
+      }
+      return out;
+    }
+
     function buildModel(ws, palette) {
       let maxR = 0, maxC = 0;
       ws.eachRow({ includeEmpty: false }, (row, r) => {
         row.eachCell({ includeEmpty: false }, (cell, c) => {
           const hasText = cellText(cell).trim() !== "";
-          const hasFill = cell.fill?.type === "pattern" && cell.fill.pattern !== "none" && resolveColor(cell.fill.fgColor, palette);
+          const hasFill = cell.fill?.type === "pattern" && cell.fill.pattern !== "none" && resolveColor(cell.fill.fgColor, palette, true);
           const hasBorder = cell.border && (cell.border.top?.style || cell.border.bottom?.style || cell.border.left?.style || cell.border.right?.style);
           if (hasText || hasFill || hasBorder) {
             if (r > maxR) maxR = r;
@@ -324,7 +406,7 @@
       for (let c = 1; c <= maxC; c++) {
         const cm = ws.getColumn(c);
         if (cm?.hidden) continue;
-        const w = cm?.width ? Math.round(cm.width * 7.5 + 6) : 68;
+        const w = cm?.width ? Math.round(cm.width * 7.5 + 5) : 68;
         colWidths.push(Math.max(w, 24));
       }
       const totalWidth = colWidths.reduce((a, b) => a + b, 0);
@@ -339,19 +421,25 @@
           const cm = ws.getColumn(c);
           if (cm?.hidden || mSkip[`${r},${c}`]) continue;
           const cell = ws.getCell(r, c), text = cellText(cell), sp = mStart[`${r},${c}`] || { rs: 1, cs: 1 };
+          const cf = getCfStyle(ws, r, c, cell, text);
+
+          const fillObj = (cf?.fill?.type ? cf.fill : null) || (cell.fill?.type ? cell.fill : null) || (ro?.fill?.type ? ro.fill : null) || (cm?.fill?.type ? cm.fill : null);
+          const fontObj = { ...(cm?.font || {}), ...(ro?.font || {}), ...(cell.font || {}), ...(cf?.font || {}) };
+          const alignObj = { ...(cm?.alignment || {}), ...(ro?.alignment || {}), ...(cell.alignment || {}) };
+
           let st = "", bg = null;
-          if (cell.fill?.type === "pattern" && cell.fill.pattern !== "none") {
-            bg = resolveColor(cell.fill.fgColor, palette) || resolveColor(cell.fill.bgColor, palette);
+          if (fillObj?.type === "pattern" && fillObj.pattern !== "none") {
+            bg = resolveColor(fillObj.fgColor, palette, true) || resolveColor(fillObj.bgColor, palette, true);
             if (bg) st += `background-color:${bg};`;
           }
-          if (cell.font) {
-            if (cell.font.name) st += `font-family:"${cell.font.name}",Calibri,Arial,sans-serif;`;
-            if (cell.font.bold) st += "font-weight:700;";
-            if (cell.font.italic) st += "font-style:italic;";
-            if (cell.font.underline) st += "text-decoration:underline;";
-            if (cell.font.strike) st += "text-decoration:line-through;";
-            if (cell.font.size) st += `font-size:${Math.round(cell.font.size * 1.333)}px;`;
-            const fg = resolveColor(cell.font.color, palette);
+          if (fontObj) {
+            if (fontObj.name) st += `font-family:"${fontObj.name}",Calibri,Arial,sans-serif;`;
+            if (fontObj.bold) st += "font-weight:700;";
+            if (fontObj.italic) st += "font-style:italic;";
+            if (fontObj.underline) st += "text-decoration:underline;";
+            if (fontObj.strike) st += "text-decoration:line-through;";
+            if (fontObj.size) st += `font-size:${Math.round(fontObj.size * 1.333)}px;`;
+            const fg = resolveColor(fontObj.color, palette, true);
             if (fg) st += `color:${fg};`;
           }
           const bt = borderCss(cell.border?.top, palette);
@@ -361,15 +449,24 @@
           const grid = (showGrid && !bg) ? "1px solid #d9d9d9" : "none";
           st += `border-top:${bt || grid};border-bottom:${bb || grid};border-left:${bl || grid};border-right:${br || grid};`;
 
-          const wrap = Boolean(cell.alignment?.wrapText || text.includes("\n"));
-          if (cell.alignment?.horizontal) st += `text-align:${cell.alignment.horizontal};`;
-          if (cell.alignment?.vertical) st += `vertical-align:${cell.alignment.vertical};`;
+          const wrap = Boolean(alignObj.wrapText || text.includes("\n"));
+          if (alignObj.horizontal) st += `text-align:${alignObj.horizontal};`;
+          if (alignObj.vertical) st += `vertical-align:${alignObj.vertical};`;
           if (wrap) st += "white-space:pre-wrap;word-break:break-word;";
           if (!st.includes("text-align:")) {
             const v = cell.value?.result !== undefined ? cell.value.result : cell.value;
             if (typeof v === "number" || v instanceof Date) st += "text-align:right;";
             else if (typeof v === "boolean") st += "text-align:center;";
           }
+
+          // Allow unmerged text to overflow into empty right cells just like Excel
+          if (!wrap && text.trim() !== "" && c + sp.cs <= maxC) {
+            const nextCell = ws.getCell(r, c + sp.cs);
+            if (cellText(nextCell).trim() === "" && !mSkip[`${r},${c + sp.cs}`]) {
+              st += "overflow:visible;position:relative;z-index:2;";
+            }
+          }
+
           cells.push({ html: renderRichHtml(cell, palette, wrap), text, rs: sp.rs, cs: sp.cs, st });
         }
         const rowH = ro?.height ? Math.round(ro.height * 1.333) : 21;
@@ -433,7 +530,7 @@
       });
     }
 
-    // Two-finger Pinch-to-Zoom ONLY on the Excel viewer (topbar/search never zoom)
+    // Two-finger Pinch-to-Zoom ONLY on the Excel sheet (topbar/search never zoom)
     (function setupPinchZoom() {
       const viewer = document.getElementById("viewer");
       let pinching = false, startDist = 0, startZoom = 1;
