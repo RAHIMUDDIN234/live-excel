@@ -34,23 +34,25 @@
     .topbar {
       display: flex;
       align-items: center;
-      gap: 5px;
-      padding: 5px 6px;
-      background: #15803d;
+      gap: 6px;
+      padding: 6px 8px;
+      background: #14532d;
       color: #fff;
-      min-height: 38px;
+      min-height: 44px;
       flex-shrink: 0;
       touch-action: none;
       user-select: none;
       z-index: 30;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
     }
     #searchBox {
       flex: 1;
-      min-width: 80px;
-      height: 28px;
+      max-width: 175px;
+      min-width: 75px;
+      height: 32px;
       padding: 0 9px;
       border: none;
-      border-radius: 5px;
+      border-radius: 6px;
       font-size: 13px;
       outline: none;
       background: #ffffff;
@@ -60,29 +62,59 @@
     .status {
       font-size: 11px;
       font-weight: 700;
-      color: #dcfce7;
+      color: #86efac;
       white-space: nowrap;
+      margin-left: auto;
     }
     .status.error { color: #fecaca; }
     .btn {
       border: none;
       cursor: pointer;
-      height: 28px;
-      padding: 0 8px;
-      border-radius: 5px;
-      font-size: 11.5px;
+      height: 34px;
+      padding: 0 10px;
+      border-radius: 7px;
+      font-size: 12px;
       font-weight: 700;
-      background: rgba(255, 255, 255, 0.22);
-      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
       white-space: nowrap;
       touch-action: manipulation;
+      transition: transform 0.08s ease;
     }
-    .btn:active { background: rgba(255, 255, 255, 0.36); }
+    .btn:active { transform: scale(0.95); }
+    .btn-zoom {
+      background: rgba(255, 255, 255, 0.18);
+      color: #ffffff;
+      padding: 0 8px;
+    }
+    .btn-reload {
+      background: #2563eb;
+      color: #ffffff;
+      min-width: 38px;
+      padding: 0 10px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+    }
+    .btn-download {
+      background: #f59e0b;
+      color: #111827;
+      min-width: 44px;
+      padding: 0 12px;
+      font-weight: 800;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.28);
+    }
+    .btn svg {
+      width: 18px;
+      height: 18px;
+      display: block;
+      flex-shrink: 0;
+    }
     .tabs {
       display: flex;
       gap: 4px;
       overflow-x: auto;
-      padding: 3px 6px;
+      padding: 4px 6px;
       background: #f1f5f9;
       border-bottom: 1px solid #cbd5e1;
       flex-shrink: 0;
@@ -91,13 +123,13 @@
       z-index: 30;
     }
     .tab {
-      padding: 3px 10px;
+      padding: 4px 11px;
       border: 1px solid #cbd5e1;
       background: #fff;
       color: #334155;
-      border-radius: 4px;
+      border-radius: 5px;
       font-size: 11.5px;
-      font-weight: 600;
+      font-weight: 700;
       cursor: pointer;
       white-space: nowrap;
     }
@@ -158,10 +190,21 @@
   <div class="app">
     <div class="topbar">
       <input type="text" id="searchBox" placeholder="Search..." />
-      <span class="status" id="statusText">Sync...</span>
-      <button class="btn" id="zoomBtn" onclick="toggleZoom()">100%</button>
-      <button class="btn" onclick="loadData(false)" title="Refresh">↻</button>
-      <button class="btn" onclick="downloadExcel()" title="Download Excel">⬇</button>
+      <span class="status" id="statusText">Live</span>
+      <button class="btn btn-zoom" id="zoomBtn" onclick="toggleZoom()">100%</button>
+      <button class="btn btn-reload" onclick="loadData(false)" title="Reload">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+          <polyline points="21 3 21 9 15 9"/>
+        </svg>
+      </button>
+      <button class="btn btn-download" onclick="downloadExcel()" title="Download Excel">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3v12"/>
+          <polyline points="7 10 12 15 17 10"/>
+          <path d="M5 20h14"/>
+        </svg>
+      </button>
     </div>
     <div class="tabs" id="sheetTabs" style="display:none;"></div>
     <div class="viewer" id="viewer">
@@ -241,7 +284,7 @@
     function isDarkHex(hex) {
       if (!hex || !hex.startsWith("#") || hex.length < 7) return false;
       const r = parseInt(hex.slice(1,3), 16), g = parseInt(hex.slice(3,5), 16), b = parseInt(hex.slice(5,7), 16);
-      return (r * 299 + g * 587 + b * 114) / 1000 < 140;
+      return (r * 299 + g * 587 + b * 114) / 1000 < 150;
     }
 
     function borderCss(s, palette) {
@@ -331,7 +374,6 @@
       });
       if (!maxR || !maxC) return null;
 
-      // Exact merge detection using ExcelJS cell.isMerged + cell.master
       const groups = new Map();
       for (let r = 1; r <= maxR; r++) {
         for (let c = 1; c <= maxC; c++) {
@@ -349,7 +391,6 @@
         }
       }
 
-      // Also read ws.model.merges / ws._merges as backup
       const rawMerges = [...(ws.model?.merges || [])];
       if (ws._merges && typeof ws._merges === "object") {
         for (const m of Object.values(ws._merges)) {
@@ -382,24 +423,7 @@
         }
       }
 
-      // Support Center Across Selection
-      for (let r = 1; r <= maxR; r++) {
-        for (let c = 1; c <= maxC; c++) {
-          if (mSkip[`${r},${c}`] || mStart[`${r},${c}`]) continue;
-          const cell = ws.getCell(r, c);
-          if (cell.alignment?.horizontal === "centerContinuous" && cellText(cell).trim() !== "") {
-            let span = 1;
-            while (c + span <= maxC) {
-              const nxt = ws.getCell(r, c + span);
-              if (cellText(nxt).trim() !== "" || mSkip[`${r},${c + span}`] || mStart[`${r},${c + span}`]) break;
-              mSkip[`${r},${c + span}`] = true;
-              span++;
-            }
-            if (span > 1) mStart[`${r},${c}`] = { rs: 1, cs: span, centerForced: true };
-          }
-        }
-      }
-
+      // Detect table header row index
       let headEnd = 0;
       for (let r = 1; r <= Math.min(maxR, 6); r++) {
         let txt = "";
@@ -407,7 +431,26 @@
         if (txt.includes("NAME") || txt.includes("S.NO") || txt.includes("SL") || txt.includes("SALARY") || txt.includes("SHOE")) { headEnd = r - 1; break; }
       }
 
-      // Calculate exact column widths so no text ever gets clipped
+      // Auto-span unmerged top title banners across full table width so title centers cleanly
+      const titleLimit = headEnd > 0 ? headEnd : Math.min(2, maxR);
+      for (let r = 1; r <= titleLimit; r++) {
+        let nonEmptyCols = [];
+        for (let c = 1; c <= maxC; c++) {
+          if (cellText(ws.getCell(r, c)).trim() !== "") nonEmptyCols.push(c);
+        }
+        if (nonEmptyCols.length === 1) {
+          const tc = nonEmptyCols[0];
+          const existing = mStart[`${r},${tc}`];
+          if (!existing || existing.cs < maxC - tc + 1) {
+            for (let c = tc + 1; c <= maxC; c++) {
+              delete mStart[`${r},${c}`];
+              mSkip[`${r},${c}`] = true;
+            }
+            mStart[`${r},${tc}`] = { rs: existing?.rs || 1, cs: maxC - tc + 1, centerForced: true };
+          }
+        }
+      }
+
       const colWidths = [];
       for (let c = 1; c <= maxC; c++) {
         const cm = ws.getColumn(c);
