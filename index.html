@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
-  <meta name="theme-color" content="#ffffff" />
+  <meta name="theme-color" content="#15803d" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <title>Barzel Live Excel</title>
   <link rel="manifest" href="manifest.json" />
@@ -12,46 +12,37 @@
   <style>
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #ffffff; font-family: Calibri, "Segoe UI", Arial, sans-serif; }
-    .screen { display: flex; flex-direction: column; width: 100vw; height: 100dvh; overflow: hidden; background: #ffffff; }
-    .viewer { flex: 1; width: 100%; height: 100%; overflow: auto; background: #ffffff; position: relative; -webkit-overflow-scrolling: touch; }
+    .app { display: flex; flex-direction: column; width: 100vw; height: 100dvh; overflow: hidden; background: #ffffff; }
+    .topbar { display: flex; align-items: center; gap: 5px; padding: 5px 6px; background: #15803d; color: #fff; min-height: 38px; flex-shrink: 0; }
+    #searchBox { flex: 1; min-width: 80px; height: 28px; padding: 0 9px; border: none; border-radius: 5px; font-size: 12.5px; outline: none; background: #ffffff; color: #111827; }
+    .status { font-size: 11px; font-weight: 700; color: #dcfce7; white-space: nowrap; }
+    .status.error { color: #fecaca; }
+    .btn { border: none; cursor: pointer; height: 28px; padding: 0 8px; border-radius: 5px; font-size: 11.5px; font-weight: 700; background: rgba(255,255,255,0.2); color: #fff; white-space: nowrap; }
+    .btn:active { background: rgba(255,255,255,0.35); }
+    .tabs { display: flex; gap: 4px; overflow-x: auto; padding: 3px 6px; background: #f1f5f9; border-bottom: 1px solid #cbd5e1; flex-shrink: 0; }
+    .tab { padding: 3px 10px; border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 4px; font-size: 11.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+    .tab.active { background: #15803d; color: #fff; border-color: #15803d; }
+    .viewer { flex: 1; width: 100%; overflow: auto; background: #ffffff; position: relative; -webkit-overflow-scrolling: touch; }
     #sizer { position: relative; }
     #scaler { transform-origin: top left; display: inline-block; }
     table { border-collapse: collapse; font-size: 12.5px; width: max-content; background: #ffffff; }
-    td { border: 1px solid rgba(0, 0, 0, 0.12); padding: 3px 7px; vertical-align: middle; white-space: nowrap; }
-    .empty { width: 100vw; height: 100dvh; display: flex; align-items: center; justify-content: center; color: #475569; font-size: 14px; font-weight: 600; }
-
-    /* Bottom Excel-style Sheet Tabs (only shown if multiple sheets exist) */
-    .tabs { display: flex; gap: 2px; overflow-x: auto; padding: 2px 4px; background: #f1f5f9; border-top: 1px solid #cbd5e1; flex-shrink: 0; }
-    .tab { padding: 3px 10px; border: 1px solid #cbd5e1; background: #fff; color: #1e293b; border-radius: 3px; font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap; }
-    .tab.active { background: #15803d; color: #fff; border-color: #15803d; }
-
-    /* Tiny Floating Menu Button (doesn't block Excel display) */
-    .fab { position: fixed; right: 10px; bottom: 10px; z-index: 50; width: 34px; height: 34px; border-radius: 50%; border: none; background: rgba(15, 23, 42, 0.45); color: #fff; font-size: 16px; display: flex; align-items: center; justify-content: center; cursor: pointer; backdrop-filter: blur(4px); }
-    .fab:active { background: rgba(15, 23, 42, 0.85); }
-    .panel { position: fixed; left: 8px; right: 8px; bottom: 52px; z-index: 60; background: rgba(15, 23, 42, 0.94); color: #fff; padding: 8px; border-radius: 10px; display: none; flex-wrap: wrap; gap: 6px; align-items: center; box-shadow: 0 6px 20px rgba(0,0,0,0.28); }
-    .panel.open { display: flex; }
-    .panel input { flex: 1; min-width: 110px; height: 30px; padding: 0 8px; border: none; border-radius: 6px; font-size: 12.5px; outline: none; }
-    .pbtn { border: none; height: 30px; padding: 0 10px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; background: #15803d; color: #fff; }
-    .pbtn.sec { background: #334155; }
-    .pstat { font-size: 11px; color: #86efac; font-weight: 600; }
+    td { border: 1px solid rgba(0, 0, 0, 0.14); padding: 3px 7px; vertical-align: middle; white-space: nowrap; }
+    .empty { padding: 30px 12px; text-align: center; color: #64748b; font-size: 13.5px; font-weight: 600; }
   </style>
 </head>
 <body>
-  <div class="screen">
-    <div class="viewer" id="viewer">
-      <div id="sizer"><div id="scaler"><div class="empty">Loading Excel...</div></div></div>
+  <div class="app">
+    <div class="topbar">
+      <input type="text" id="searchBox" placeholder="Search..." />
+      <span class="status" id="statusText">Sync...</span>
+      <button class="btn" id="zoomBtn" onclick="cycleZoom()">Full</button>
+      <button class="btn" onclick="loadData(false)" title="Refresh">↻</button>
+      <button class="btn" onclick="downloadExcel()" title="Download Excel">⬇</button>
     </div>
     <div class="tabs" id="sheetTabs" style="display:none;"></div>
-  </div>
-
-  <button class="fab" id="fabBtn" onclick="togglePanel()" title="Options">⋮</button>
-  <div class="panel" id="menuPanel">
-    <input type="text" id="searchBox" placeholder="Search..." />
-    <button class="pbtn" id="zoomBtn" onclick="cycleZoom()">Full Screen</button>
-    <button class="pbtn sec" onclick="loadData(false)">↻</button>
-    <button class="pbtn sec" onclick="downloadExcel()">⬇ Excel</button>
-    <span class="pstat" id="statusText">Live</span>
-    <button class="pbtn sec" onclick="togglePanel()">✕</button>
+    <div class="viewer" id="viewer">
+      <div id="sizer"><div id="scaler"><div class="empty">Loading Excel sheet...</div></div></div>
+    </div>
   </div>
 
   <script>
@@ -59,10 +50,6 @@
     let models = [], activeIdx = 0, lastHtml = "", zoomMode = "full";
 
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
-
-    function togglePanel() {
-      document.getElementById("menuPanel").classList.toggle("open");
-    }
 
     const THEME = ["FFFFFF","000000","E7E6E6","44546A","4472C4","ED7D31","A5A5A5","FFC000","5B9BD5","70AD47"];
     const INDEXED = ["#000000","#FFFFFF","#FF0000","#00FF00","#0000FF","#FFFF00","#FF00FF","#00FFFF","#000000","#FFFFFF","#FF0000","#00FF00","#0000FF","#FFFF00","#FF00FF","#00FFFF","#800000","#008000","#000080","#808000","#800080","#008080","#C0C0C0","#808080","#9999FF","#993366","#FFFFCC","#CCFFFF","#660066","#FF8080","#0066CC","#CCCCFF","#000080","#FF00FF","#FFFF00","#00FFFF","#800080","#800000","#008080","#0000FF","#00CCFF","#CCFFFF","#CCFFCC","#FFFF99","#99CCFF","#FF99CC","#CC99FF","#FFCC99","#3366FF","#33CCCC","#99CC00","#FFCC00","#FF9900","#FF6600","#666699","#969696","#003366","#339966","#003300","#333300","#993300","#993366","#333399","#333333"];
@@ -228,8 +215,8 @@
       if (!tw || !th || !vw || !vh) return;
 
       let s = 1;
-      if (zoomMode === "full") s = Math.min(vw / tw, vh / th);
-      else if (zoomMode === "fit") s = vw / tw;
+      if (zoomMode === "full") s = Math.min(1, vw / tw, vh / th);
+      else if (zoomMode === "fit") s = Math.min(1, vw / tw);
 
       const sw = Math.floor(tw * s);
       const sh = Math.floor(th * s);
@@ -237,14 +224,13 @@
       sizer.style.width = sw + "px";
       sizer.style.height = sh + "px";
       sizer.style.marginLeft = sw < vw ? Math.floor((vw - sw) / 2) + "px" : "0px";
-      sizer.style.marginTop = sh < vh ? Math.floor((vh - sh) / 2) + "px" : "0px";
     }
 
     function cycleZoom() {
       const btn = document.getElementById("zoomBtn");
-      if (zoomMode === "full") { zoomMode = "fit"; btn.textContent = "Fit Width"; }
+      if (zoomMode === "full") { zoomMode = "fit"; btn.textContent = "Width"; }
       else if (zoomMode === "fit") { zoomMode = "100"; btn.textContent = "100%"; }
-      else { zoomMode = "full"; btn.textContent = "Full Screen"; }
+      else { zoomMode = "full"; btn.textContent = "Full"; }
       applyScale();
     }
 
@@ -274,7 +260,7 @@
 
     async function loadData(silent) {
       const st = document.getElementById("statusText");
-      if (!silent) st.textContent = "Syncing...";
+      if (!silent) { st.className = "status"; st.textContent = "Sync..."; }
       try {
         const res = await fetch(`https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=xlsx&_cb=${Date.now()}`, { cache: "no-store" });
         if (!res.ok) throw 0;
@@ -293,9 +279,10 @@
         tabs.style.display = models.length > 1 ? "flex" : "none";
         tabs.innerHTML = models.map((x, i) => `<button class="tab ${i===activeIdx?"active":""}" onclick="activeIdx=${i};lastHtml='';render();loadData(true);">${esc(x.name, false)}</button>`).join("");
         render();
+        st.className = "status";
         st.textContent = "Live";
       } catch (e) {
-        if (!models.length) st.textContent = "Offline";
+        if (!models.length) { st.className = "status error"; st.textContent = "Offline"; }
       }
     }
 
