@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live Excel Sheet</title>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; padding: 14px; background: #f3f4f6; color: #111827; }
+    .container { max-width: 1100px; margin: 0 auto; background: #ffffff; border-radius: 14px; padding: 18px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06); }
+    .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+    h1 { margin: 0; font-size: 1.35rem; font-weight: 700; color: #111827; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .btn-download { background: #16a34a; color: #fff; border: none; cursor: pointer; padding: 10px 16px; border-radius: 8px; font-weight: 600; font-size: 0.95rem; }
+    .btn-refresh { background: #e5e7eb; color: #111827; border: none; cursor: pointer; padding: 10px 14px; border-radius: 8px; font-weight: 600; font-size: 0.9rem; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; align-items: center; }
+    #searchBox { flex: 1; min-width: 210px; padding: 10px 14px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 0.95rem; outline: none; }
+    .status { font-size: 0.85rem; color: #4b5563; font-weight: 500; }
+    .status.live { color: #15803d; }
+    .status.error { color: #dc2626; }
+    .table-wrap { overflow-x: auto; border: 1px solid #e5e7eb; border-radius: 10px; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.9rem; }
+    th { background: #f8fafc; font-weight: 700; color: #1e293b; border-bottom: 2px solid #cbd5e1; }
+    th, td { padding: 10px 12px; border-bottom: 1px solid #e5e7eb; border-right: 1px solid #f1f5f9; white-space: nowrap; }
+    tr:nth-child(even) td { background: #f9fafb; }
+    .empty { padding: 32px 16px; text-align: center; color: #6b7280; font-size: 0.95rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Live Sheet Data</h1>
+      <div class="actions">
+        <button class="btn-refresh" onclick="loadData()">Refresh</button>
+        <button class="btn-download" onclick="downloadExcel()">Download Excel (.xlsx)</button>
+      </div>
+    </div>
+    <div class="toolbar">
+      <input type="text" id="searchBox" placeholder="Search name or details..." />
+      <span class="status" id="statusText">Loading live data...</span>
+    </div>
+    <div class="table-wrap" id="tableContainer">
+      <div class="empty">Loading sheet data...</div>
+    </div>
+  </div>
+
+  <script>
+    const SHEET_ID = "1qQkAMy0KgTKnLVaYJ59D61mEqGpHjrJIy5pitXC5vuQ";
+    const CSV_SOURCES = [
+      `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&gid=694096977`,
+      `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv`,
+      "https://docs.google.com/spreadsheets/d/e/2PACX-1vSXhA0ECzj9qWDzLQb9EtMhWWtvPC2RYqkrW4sU3T2D07Gi_4lbtTu8eWjv_dA21ycsSIqZRI7vd-f_/pub?gid=694096977&single=true&output=csv"
+    ];
+
+    let allRows = [];
+    let headerRowIndex = 0;
+
+    function parseCSV(text) {
+      const rows = [];
+      let row = [], cell = "", inQuotes = false;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i], next = text[i + 1];
+        if (ch === '"' && inQuotes && next === '"') { cell += '"'; i++; }
+        else if (ch === '"') { inQuotes = !inQuotes; }
+        else if (ch === ',' && !inQuotes) { row.push(cell); cell = ""; }
+        else if ((ch === '\n' || (ch === '\r' && next === '\n')) && !inQuotes) {
+          if (ch === '\r') i++;
+          row.push(cell); rows.push(row); row = []; cell = "";
+        } else { cell += ch; }
+      }
+      if (cell.length > 0 || row.length > 0) { row.push(cell); rows.push(row); }
+      return rows.filter(r => r.some(c => c.trim() !== ""));
+    }
+
+    function detectHeaderIndex(rows) {
+      for (let i = 0; i < Math.min(rows.length, 5); i++) {
+        const joined = rows[i].join(" ").toUpperCase();
+        if (joined.includes("S.NO") || joined.includes("NAME") || joined.includes("SL")) return i;
+      }
+      return 0;
+    }
+
+    function renderTable(rows) {
+      const container = document.getElementById("tableContainer");
+      if (!rows || rows.length === 0) {
+        container.innerHTML = '<div class="empty">No data found in sheet yet.</div>';
+        return;
+      }
+      const maxCols = rows.reduce((m, r) => Math.max(m, r.length), 0);
+      let html = "<table><thead>";
+      for (let i = 0; i <= headerRowIndex && i < rows.length; i++) {
+        html += "<tr>";
+        for (let c = 0; c < maxCols; c++) html += `<th>${escapeHtml(rows[i][c] || "")}</th>`;
+        html += "</tr>";
+      }
+      html += "</thead><tbody>";
+      for (let i = headerRowIndex + 1; i < rows.length; i++) {
+        html += "<tr>";
+        for (let c = 0; c < maxCols; c++) html += `<td>${escapeHtml(rows[i][c] || "")}</td>`;
+        html += "</tr>";
+      }
+      html += "</tbody></table>";
+      container.innerHTML = html;
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    async function fetchWithTimeout(url, ms) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), ms);
+      try {
+        const res = await fetch(url + "&_cb=" + Date.now(), { signal: controller.signal });
+        clearTimeout(timer);
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const text = await res.text();
+        if (text.trim().startsWith("<!DOCTYPE") || text.trim().startsWith("<html")) throw new Error("HTML response");
+        return text;
+      } catch (err) {
+        clearTimeout(timer);
+        throw err;
+      }
+    }
+
+    async function loadData() {
+      const statusEl = document.getElementById("statusText");
+      const container = document.getElementById("tableContainer");
+      statusEl.className = "status";
+      statusEl.textContent = "Loading live data...";
+      for (const src of CSV_SOURCES) {
+        try {
+          const text = await fetchWithTimeout(src, 10000);
+          const parsed = parseCSV(text);
+          if (parsed && parsed.length > 0) {
+            allRows = parsed;
+            headerRowIndex = detectHeaderIndex(allRows);
+            applySearchFilter();
+            statusEl.className = "status live";
+            statusEl.textContent = "Live • Auto-synced";
+            return;
+          }
+        } catch (e) {}
+      }
+      statusEl.className = "status error";
+      statusEl.textContent = "Could not load data";
+      container.innerHTML = '<div class="empty">Unable to fetch sheet data. Please check internet and tap Refresh.</div>';
+    }
+
+    function applySearchFilter() {
+      const q = document.getElementById("searchBox").value.toLowerCase().trim();
+      if (!q || allRows.length <= headerRowIndex + 1) { renderTable(allRows); return; }
+      const topHeaders = allRows.slice(0, headerRowIndex + 1);
+      const dataRows = allRows.slice(headerRowIndex + 1).filter(r => r.some(c => c.toLowerCase().includes(q)));
+      renderTable([...topHeaders, ...dataRows]);
+    }
+
+    function downloadExcel() {
+      if (allRows && allRows.length > 0 && typeof XLSX !== "undefined") {
+        const wb = XLSX.utils.book_new();
+        const ws = XLSX.utils.aoa_to_sheet(allRows);
+        XLSX.utils.book_append_sheet(wb, ws, "Sheet1");
+        XLSX.writeFile(wb, "Live_Sheet_Data.xlsx");
+      } else {
+        window.location.href = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=xlsx`;
+      }
+    }
+
+    document.getElementById("searchBox").addEventListener("input", applySearchFilter);
+    loadData();
+    setInterval(loadData, 60000);
+  </script>
+</body>
+</html>
