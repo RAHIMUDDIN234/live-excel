@@ -47,8 +47,8 @@
     }
     #searchBox {
       flex: 1;
-      max-width: 175px;
-      min-width: 75px;
+      max-width: 170px;
+      min-width: 72px;
       height: 32px;
       padding: 0 9px;
       border: none;
@@ -163,6 +163,18 @@
       left: 0;
       transform-origin: top left;
       display: inline-block;
+    }
+    .sheet-box {
+      display: inline-block;
+      background: #ffffff;
+    }
+    .title-banner {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 2px 8px;
+      overflow: hidden;
     }
     table {
       border-collapse: collapse;
@@ -423,32 +435,11 @@
         }
       }
 
-      // Detect table header row index
       let headEnd = 0;
       for (let r = 1; r <= Math.min(maxR, 6); r++) {
         let txt = "";
         for (let c = 1; c <= maxC; c++) txt += " " + cellText(ws.getCell(r, c)).toUpperCase();
         if (txt.includes("NAME") || txt.includes("S.NO") || txt.includes("SL") || txt.includes("SALARY") || txt.includes("SHOE")) { headEnd = r - 1; break; }
-      }
-
-      // Auto-span unmerged top title banners across full table width so title centers cleanly
-      const titleLimit = headEnd > 0 ? headEnd : Math.min(2, maxR);
-      for (let r = 1; r <= titleLimit; r++) {
-        let nonEmptyCols = [];
-        for (let c = 1; c <= maxC; c++) {
-          if (cellText(ws.getCell(r, c)).trim() !== "") nonEmptyCols.push(c);
-        }
-        if (nonEmptyCols.length === 1) {
-          const tc = nonEmptyCols[0];
-          const existing = mStart[`${r},${tc}`];
-          if (!existing || existing.cs < maxC - tc + 1) {
-            for (let c = tc + 1; c <= maxC; c++) {
-              delete mStart[`${r},${c}`];
-              mSkip[`${r},${c}`] = true;
-            }
-            mStart[`${r},${tc}`] = { rs: existing?.rs || 1, cs: maxC - tc + 1, centerForced: true };
-          }
-        }
       }
 
       const colWidths = [];
@@ -473,10 +464,50 @@
       const totalWidth = colWidths.reduce((a, b) => a + b, 0);
 
       const showGrid = ws.views?.[0]?.showGridLines !== false;
+      const banners = [];
       const rows = [];
+
       for (let r = 1; r <= maxR; r++) {
         const ro = ws.getRow(r);
         if (ro?.hidden) continue;
+
+        // Detect full-width title banner rows above table header
+        if (r <= headEnd) {
+          let nonEmpty = [];
+          for (let c = 1; c <= maxC; c++) {
+            const ct = cellText(ws.getCell(r, c)).trim();
+            if (ct !== "") nonEmpty.push({ c, cell: ws.getCell(r, c), text: ct });
+          }
+          if (nonEmpty.length === 1) {
+            const item = nonEmpty[0];
+            const fillObj = (item.cell.fill?.type ? item.cell.fill : null) || (ro?.fill?.type ? ro.fill : null);
+            const fontObj = { ...(ro?.font || {}), ...(item.cell.font || {}) };
+            const alignObj = { ...(ro?.alignment || {}), ...(item.cell.alignment || {}) };
+            let bg = null, bst = `width:${totalWidth}px;`;
+            const rowH = ro?.height ? Math.round(ro.height * 1.35) : 24;
+            bst += `height:${rowH}px;`;
+            if (fillObj?.type === "pattern" && fillObj.pattern !== "none") {
+              bg = resolveColor(fillObj.fgColor, palette, true) || resolveColor(fillObj.bgColor, palette, true);
+              if (bg) bst += `background-color:${bg};`;
+            }
+            if (fontObj) {
+              if (fontObj.name) bst += `font-family:"${fontObj.name}",Calibri,Arial,sans-serif;`;
+              if (fontObj.bold) bst += "font-weight:700;";
+              if (fontObj.italic) bst += "font-style:italic;";
+              if (fontObj.underline) bst += "text-decoration:underline;";
+              if (fontObj.size) bst += `font-size:${Math.round(fontObj.size * 1.333)}px;`;
+              let fg = resolveColor(fontObj.color, palette, true);
+              if ((!fg || fg === "#000000") && bg && isDarkHex(bg)) fg = "#FFFFFF";
+              if (fg) bst += `color:${fg};`;
+            }
+            const wrap = Boolean(alignObj.wrapText || item.text.includes("\n"));
+            const hAlign = alignObj.horizontal === "left" ? "flex-start" : (alignObj.horizontal === "right" ? "flex-end" : "center");
+            bst += `justify-content:${hAlign};`;
+            banners.push({ html: renderRichHtml(item.cell, palette, wrap, bg), st: bst });
+            continue;
+          }
+        }
+
         const cells = [];
         for (let c = 1; c <= maxC; c++) {
           const cm = ws.getColumn(c);
@@ -511,7 +542,7 @@
           st += `border-top:${bt || grid};border-bottom:${bb || grid};border-left:${bl || grid};border-right:${br || grid};`;
 
           const wrap = Boolean(alignObj.wrapText || text.includes("\n"));
-          if (sp.centerForced || alignObj.horizontal === "centerContinuous") st += "text-align:center;";
+          if (alignObj.horizontal === "centerContinuous") st += "text-align:center;";
           else if (alignObj.horizontal) st += `text-align:${alignObj.horizontal};`;
           if (alignObj.vertical) st += `vertical-align:${alignObj.vertical};`;
           if (wrap) st += "white-space:pre-wrap;word-break:break-word;";
@@ -526,20 +557,20 @@
         const rowH = ro?.height ? Math.round(ro.height * 1.35) : 22;
         rows.push({ h: `height:${rowH}px;`, cells });
       }
-      return { name: ws.name, rows, headEnd, colWidths, totalWidth };
+      return { name: ws.name, banners, rows, colWidths, totalWidth };
     }
 
     function applyZoom(anchor) {
       const viewer = document.getElementById("viewer");
       const sizer = document.getElementById("sizer");
       const scaler = document.getElementById("scaler");
-      const tbl = scaler.querySelector("table");
-      if (!tbl) return;
+      const box = scaler.querySelector(".sheet-box");
+      if (!box) return;
 
       if (!tableW || !tableH) {
         scaler.style.transform = "none";
-        tableW = tbl.offsetWidth;
-        tableH = tbl.offsetHeight;
+        tableW = box.offsetWidth;
+        tableH = box.offsetHeight;
       }
       const vw = viewer.clientWidth;
       if (!tableW || !tableH || !vw) return;
@@ -636,15 +667,16 @@
       const scaler = document.getElementById("scaler"), viewer = document.getElementById("viewer"), m = models[activeIdx];
       if (!m?.rows?.length) { scaler.innerHTML = '<div class="empty">No data found.</div>'; return; }
       const q = document.getElementById("searchBox").value.toLowerCase().trim();
+      const bannerHtml = (m.banners || []).map(b => `<div class="title-banner" style="${b.st}">${b.html}</div>`).join("");
       const cols = m.colWidths.map(w => `<col style="width:${w}px;">`).join("");
-      let html = `<table style="width:${m.totalWidth}px;"><colgroup>${cols}</colgroup><tbody>`;
+      let html = `<div class="sheet-box" style="width:${m.totalWidth}px;">${bannerHtml}<table style="width:${m.totalWidth}px;"><colgroup>${cols}</colgroup><tbody>`;
       m.rows.forEach((r, i) => {
-        if (i > m.headEnd && q && !r.cells.some(c => c.text.toLowerCase().includes(q))) return;
+        if (i > 0 && q && !r.cells.some(c => c.text.toLowerCase().includes(q))) return;
         html += `<tr${r.h ? ` style="${r.h}"` : ""}>`;
         for (const c of r.cells) html += `<td${c.rs>1?` rowspan="${c.rs}"`:""}${c.cs>1?` colspan="${c.cs}"`:""}${c.st?` style="${c.st}"`:""}>${c.html}</td>`;
         html += "</tr>";
       });
-      html += "</tbody></table>";
+      html += "</tbody></table></div>";
       if (html !== lastHtml) {
         const st = viewer.scrollTop, sl = viewer.scrollLeft;
         scaler.innerHTML = html;
