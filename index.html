@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <title>Barzel Live Excel</title>
   <link rel="manifest" href="manifest.json" />
-  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -131,20 +131,6 @@
       display: inline-block;
       will-change: transform;
     }
-    table {
-      border-collapse: collapse;
-      table-layout: fixed;
-      font-size: 14.67px;
-      color: #000000;
-      background: #ffffff;
-    }
-    td {
-      padding: 2px 5px;
-      vertical-align: bottom;
-      white-space: nowrap;
-      overflow: hidden;
-      line-height: 1.2;
-    }
     .empty {
       width: 100vw;
       padding: 40px 12px;
@@ -172,320 +158,70 @@
 
   <script>
     const SHEET_ID = "1qQkAMy0KgTKnLVaYJ59D61mEqGpHjrJIy5pitXC5vuQ";
-    let models = [], activeIdx = 0, lastHtml = "";
+    let models = [], activeIdx = 0, lastKey = "";
     let userZoom = 1, baseScale = 1, tableW = 0, tableH = 0;
 
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
 
-    const DEFAULT_THEME = ["FFFFFF","000000","E7E6E6","44546A","4472C4","ED7D31","A5A5A5","FFC000","5B9BD5","70AD47","0563C1","954F72"];
-    const INDEXED = [
-      "#000000","#FFFFFF","#FF0000","#00FF00","#0000FF","#FFFF00","#FF00FF","#00FFFF",
-      "#000000","#FFFFFF","#FF0000","#00FF00","#0000FF","#FFFF00","#FF00FF","#00FFFF",
-      "#800000","#008000","#000080","#808000","#800080","#008080","#C0C0C0","#808080",
-      "#9999FF","#993366","#FFFFCC","#CCFFFF","#660066","#FF8080","#0066CC","#CCCCFF",
-      "#000080","#FF00FF","#FFFF00","#00FFFF","#800080","#800000","#008080","#0000FF",
-      "#00CCFF","#CCFFFF","#CCFFCC","#FFFF99","#99CCFF","#FF99CC","#CC99FF","#FFCC99",
-      "#3366FF","#33CCCC","#99CC00","#FFCC00","#FF9900","#FF6600","#666699","#969696",
-      "#003366","#339966","#003300","#333300","#993300","#993366","#333399","#333333",
-      "#000000","#FFFFFF"
-    ];
+    const scalerEl = document.getElementById("scaler");
+    const shadow = scalerEl.attachShadow({ mode: "open" });
 
-    function extractTheme(wb) {
-      const palette = [...DEFAULT_THEME];
-      try {
-        const xml = wb?._themes?.theme1;
-        if (!xml || typeof xml !== "string") return palette;
-        const doc = new DOMParser().parseFromString(xml, "text/xml");
-        const tags = ["lt1","dk1","lt2","dk2","accent1","accent2","accent3","accent4","accent5","accent6","hlink","folHlink"];
-        tags.forEach((tag, idx) => {
-          const el = doc.getElementsByTagName("a:" + tag)[0] || doc.getElementsByTagName(tag)[0];
-          if (!el) return;
-          const srgb = el.getElementsByTagName("a:srgbClr")[0] || el.getElementsByTagName("srgbClr")[0];
-          const sys = el.getElementsByTagName("a:sysClr")[0] || el.getElementsByTagName("sysClr")[0];
-          const hex = srgb?.getAttribute("val") || sys?.getAttribute("lastClr");
-          if (hex && /^[0-9A-Fa-f]{6}$/.test(hex)) palette[idx] = hex.toUpperCase();
-        });
-      } catch (e) {}
-      return palette;
+    function esc(str) {
+      return String(str).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
     }
 
-    function applyTint(hex, t) {
-      let r = parseInt(hex.slice(0,2),16), g = parseInt(hex.slice(2,4),16), b = parseInt(hex.slice(4,6),16);
-      if (t) {
-        r = t > 0 ? Math.round(r + (255 - r) * t) : Math.round(r * (1 + t));
-        g = t > 0 ? Math.round(g + (255 - g) * t) : Math.round(g * (1 + t));
-        b = t > 0 ? Math.round(b + (255 - b) * t) : Math.round(b * (1 + t));
-      }
-      const h = n => Math.min(255, Math.max(0, n)).toString(16).padStart(2, "0");
-      return "#" + h(r) + h(g) + h(b);
-    }
+    function parseSheetHtml(htmlText, sharedCss, name) {
+      const doc = new DOMParser().parseFromString(htmlText, "text/html");
+      const inlineStyles = Array.from(doc.querySelectorAll("style")).map(s => s.textContent || "").join("\n");
+      const tbl = doc.querySelector("table.waffle") || doc.querySelector("table");
+      if (!tbl) return null;
 
-    function resolveColor(c, palette, isOpaque) {
-      if (!c) return null;
-      if (c.argb) {
-        const a = String(c.argb).trim().toUpperCase();
-        if (a.length === 8) {
-          if (!isOpaque && a === "00000000") return null;
-          return "#" + a.slice(2);
-        }
-        if (a.length === 6) return "#" + a;
-      }
-      if (c.theme !== undefined && palette[c.theme]) {
-        return applyTint(palette[c.theme], c.tint || 0);
-      }
-      if (c.indexed !== undefined && INDEXED[c.indexed]) {
-        return INDEXED[c.indexed];
-      }
-      return null;
-    }
-
-    function borderCss(s, palette) {
-      if (!s || !s.style) return null;
-      const m = { thin:"1px solid", hair:"1px solid", dotted:"1px dotted", dashed:"1px dashed", medium:"2px solid", thick:"3px solid", double:"3px double" };
-      return `${m[s.style] || "1px solid"} ${resolveColor(s.color, palette, true) || "#000000"}`;
-    }
-
-    function esc(str, nl) {
-      let o = String(str).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
-      return nl ? o.replace(/\r?\n/g,"<br>") : o;
-    }
-
-    function fmtDate(d, fmt) {
-      const ms = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-      const dd = String(d.getUTCDate()).padStart(2,"0"), mm = String(d.getUTCMonth()+1).padStart(2,"0"), yyyy = String(d.getUTCFullYear());
-      const f = String(fmt || "").toLowerCase();
-      if (f.includes("h") && !f.includes("d") && !f.includes("y")) return `${String(d.getUTCHours()).padStart(2,"0")}:${String(d.getUTCMinutes()).padStart(2,"0")}`;
-      if (f.includes("mmm")) return `${dd}-${ms[d.getUTCMonth()]}-${yyyy}`;
-      return `${dd}/${mm}/${yyyy}`;
-    }
-
-    function fmtNum(n, fmt) {
-      if (typeof n !== "number" || !isFinite(n)) return String(n);
-      if (!fmt || fmt === "General") return Number.isInteger(n) ? String(n) : String(Math.round(n*10000)/10000);
-      const p = String(fmt).split(";")[0];
-      if (p.includes("%")) { const d = (p.match(/\.([0#]+)/)||[])[1]?.length || 0; return (n*100).toFixed(d) + "%"; }
-      const dec = (p.match(/\.([0#]+)/)||[])[1]?.length || 0;
-      return p.includes(",") ? n.toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec }) : (dec > 0 ? n.toFixed(dec) : String(Math.round(n)));
-    }
-
-    function cellText(cell) {
-      if (!cell || cell.value === null || cell.value === undefined) return "";
-      const v = cell.value, fmt = cell.numFmt || "";
-      if (v instanceof Date) return fmtDate(v, fmt);
-      if (typeof v === "object") {
-        if (v.richText) return v.richText.map(p => p.text || "").join("");
-        if (v.error) return String(v.error);
-        if (v.result !== undefined && v.result !== null) {
-          if (v.result instanceof Date) return fmtDate(v.result, fmt);
-          if (typeof v.result === "number") return fmtNum(v.result, fmt);
-          return String(v.result.error || v.result);
-        }
-        if (v.text !== undefined) return String(v.text);
-      }
-      return typeof v === "number" ? fmtNum(v, fmt) : String(v);
-    }
-
-    function renderRichHtml(cell, palette, wrap) {
-      const v = cell?.value;
-      if (v && typeof v === "object" && Array.isArray(v.richText)) {
-        return v.richText.map(part => {
-          let s = "";
-          const f = part.font;
-          if (f) {
-            if (f.name) s += `font-family:"${f.name}",Calibri,Arial,sans-serif;`;
-            if (f.bold) s += "font-weight:700;";
-            if (f.italic) s += "font-style:italic;";
-            if (f.underline) s += "text-decoration:underline;";
-            if (f.strike) s += "text-decoration:line-through;";
-            if (f.size) s += `font-size:${Math.round(f.size * 1.333)}px;`;
-            const c = resolveColor(f.color, palette, true);
-            if (c) s += `color:${c};`;
-          }
-          const t = esc(part.text || "", wrap);
-          return s ? `<span style="${s}">${t}</span>` : t;
-        }).join("");
-      }
-      return esc(cellText(cell), wrap);
-    }
-
-    function colNum(l) { let n = 0; for (let i = 0; i < l.length; i++) n = n * 26 + (l.charCodeAt(i) - 64); return n; }
-
-    function parseRange(ref) {
-      const parts = String(ref || "").split(":");
-      const m1 = parts[0]?.match(/^([A-Z]+)(\d+)$/i);
-      const m2 = (parts[1] || parts[0])?.match(/^([A-Z]+)(\d+)$/i);
-      if (!m1 || !m2) return null;
-      return {
-        c1: colNum(m1[1].toUpperCase()), r1: +m1[2],
-        c2: colNum(m2[1].toUpperCase()), r2: +m2[2]
-      };
-    }
-
-    function matchCfRule(rule, cell, text) {
-      const raw = cell?.value?.result !== undefined ? cell.value.result : cell?.value;
-      const num = typeof raw === "number" ? raw : parseFloat(String(text).replace(/,/g, ""));
-      const t = String(text || "").trim();
-      if (rule.type === "containsBlanks") return t === "";
-      if (rule.type === "notContainsBlanks") return t !== "";
-      if (rule.type === "containsText") return t.toLowerCase().includes(String(rule.text || "").toLowerCase());
-      if (rule.type === "notContainsText") return !t.toLowerCase().includes(String(rule.text || "").toLowerCase());
-      if (rule.type === "beginsWith") return t.toLowerCase().startsWith(String(rule.text || "").toLowerCase());
-      if (rule.type === "endsWith") return t.toLowerCase().endsWith(String(rule.text || "").toLowerCase());
-      if (rule.type === "cellIs" && Array.isArray(rule.formulae) && rule.formulae.length) {
-        const f1 = String(rule.formulae[0]).replace(/^"|"$/g, "");
-        const n1 = parseFloat(f1);
-        if (rule.operator === "equal") return (!isNaN(num) && !isNaN(n1)) ? num === n1 : t.toLowerCase() === f1.toLowerCase();
-        if (rule.operator === "notEqual") return (!isNaN(num) && !isNaN(n1)) ? num !== n1 : t.toLowerCase() !== f1.toLowerCase();
-        if (rule.operator === "greaterThan") return !isNaN(num) && !isNaN(n1) && num > n1;
-        if (rule.operator === "greaterThanOrEqual") return !isNaN(num) && !isNaN(n1) && num >= n1;
-        if (rule.operator === "lessThan") return !isNaN(num) && !isNaN(n1) && num < n1;
-        if (rule.operator === "lessThanOrEqual") return !isNaN(num) && !isNaN(n1) && num <= n1;
-        if (rule.operator === "between" && rule.formulae.length > 1) {
-          const n2 = parseFloat(String(rule.formulae[1]).replace(/^"|"$/g, ""));
-          return !isNaN(num) && !isNaN(n1) && !isNaN(n2) && num >= Math.min(n1, n2) && num <= Math.max(n1, n2);
-        }
-      }
-      return false;
-    }
-
-    function getCfStyle(ws, r, c, cell, text) {
-      const list = ws.conditionalFormattings;
-      if (!Array.isArray(list) || !list.length) return null;
-      let out = null;
-      for (const cf of list) {
-        const ranges = String(cf.ref || "").split(/\s+/).map(parseRange).filter(Boolean);
-        if (!ranges.some(rg => r >= rg.r1 && r <= rg.r2 && c >= rg.c1 && c <= rg.c2)) continue;
-        const rules = [...(cf.rules || [])].sort((a, b) => (a.priority || 99) - (b.priority || 99));
-        for (const rule of rules) {
-          if (rule.style && matchCfRule(rule, cell, text)) {
-            out = {
-              fill: rule.style.fill || out?.fill,
-              font: { ...(out?.font || {}), ...(rule.style.font || {}) }
-            };
-            if (rule.stopIfTrue) break;
-          }
-        }
-      }
-      return out;
-    }
-
-    function buildModel(ws, palette) {
-      let maxR = 0, maxC = 0;
-      ws.eachRow({ includeEmpty: false }, (row, r) => {
-        row.eachCell({ includeEmpty: false }, (cell, c) => {
-          const hasText = cellText(cell).trim() !== "";
-          const hasFill = cell.fill?.type === "pattern" && cell.fill.pattern !== "none" && resolveColor(cell.fill.fgColor, palette, true);
-          const hasBorder = cell.border && (cell.border.top?.style || cell.border.bottom?.style || cell.border.left?.style || cell.border.right?.style);
-          if (hasText || hasFill || hasBorder) {
-            if (r > maxR) maxR = r;
-            if (c > maxC) maxC = c;
-          }
-        });
-      });
-      if (!maxR || !maxC) return null;
-
-      const mStart = {}, mSkip = {};
-      for (const s of (ws.model?.merges || [])) {
-        const [a, b] = String(s).split(":");
-        const m1 = a?.match(/^([A-Z]+)(\d+)$/i), m2 = b?.match(/^([A-Z]+)(\d+)$/i);
-        if (!m1 || !m2) continue;
-        const sC = colNum(m1[1].toUpperCase()), sR = +m1[2], eC = Math.min(colNum(m2[1].toUpperCase()), maxC), eR = Math.min(+m2[2], maxR);
-        if (sR > maxR) continue;
-        mStart[`${sR},${sC}`] = { rs: eR - sR + 1, cs: eC - sC + 1 };
-        for (let r = sR; r <= eR; r++) for (let c = sC; c <= eC; c++) if (r !== sR || c !== sC) mSkip[`${r},${c}`] = true;
+      // Remove Google Sheets A,B,C column headers and 1,2,3 row numbers so only the exact Excel table shows
+      tbl.querySelector("thead")?.remove();
+      const hadRowHeaders = tbl.querySelectorAll("th.row-headers-background, th.row-header-shim").length > 0;
+      tbl.querySelectorAll("th.row-headers-background, th.row-header-shim").forEach(el => el.remove());
+      if (hadRowHeaders) {
+        const firstCol = tbl.querySelector("colgroup col");
+        if (firstCol) firstCol.remove();
       }
 
+      // Compute exact table width from colgroup
+      const cols = Array.from(tbl.querySelectorAll("colgroup col"));
+      const colSum = cols.reduce((sum, c) => sum + (parseFloat(c.style.width) || parseFloat(c.getAttribute("width")) || 0), 0);
+      if (colSum > 0) {
+        tbl.style.width = colSum + "px";
+      }
+
+      // Detect header rows so Search keeps them visible
+      const trs = Array.from(tbl.querySelectorAll("tbody tr"));
       let headEnd = 0;
-      for (let r = 1; r <= Math.min(maxR, 6); r++) {
-        let txt = "";
-        for (let c = 1; c <= maxC; c++) txt += " " + cellText(ws.getCell(r, c)).toUpperCase();
-        if (txt.includes("NAME") || txt.includes("S.NO") || txt.includes("SL")) { headEnd = r - 1; break; }
-      }
-
-      const colWidths = [];
-      for (let c = 1; c <= maxC; c++) {
-        const cm = ws.getColumn(c);
-        if (cm?.hidden) continue;
-        const w = cm?.width ? Math.round(cm.width * 7.5 + 5) : 68;
-        colWidths.push(Math.max(w, 24));
-      }
-      const totalWidth = colWidths.reduce((a, b) => a + b, 0);
-
-      const showGrid = ws.views?.[0]?.showGridLines !== false;
-      const rows = [];
-      for (let r = 1; r <= maxR; r++) {
-        const ro = ws.getRow(r);
-        if (ro?.hidden) continue;
-        const cells = [];
-        for (let c = 1; c <= maxC; c++) {
-          const cm = ws.getColumn(c);
-          if (cm?.hidden || mSkip[`${r},${c}`]) continue;
-          const cell = ws.getCell(r, c), text = cellText(cell), sp = mStart[`${r},${c}`] || { rs: 1, cs: 1 };
-          const cf = getCfStyle(ws, r, c, cell, text);
-
-          const fillObj = (cf?.fill?.type ? cf.fill : null) || (cell.fill?.type ? cell.fill : null) || (ro?.fill?.type ? ro.fill : null) || (cm?.fill?.type ? cm.fill : null);
-          const fontObj = { ...(cm?.font || {}), ...(ro?.font || {}), ...(cell.font || {}), ...(cf?.font || {}) };
-          const alignObj = { ...(cm?.alignment || {}), ...(ro?.alignment || {}), ...(cell.alignment || {}) };
-
-          let st = "", bg = null;
-          if (fillObj?.type === "pattern" && fillObj.pattern !== "none") {
-            bg = resolveColor(fillObj.fgColor, palette, true) || resolveColor(fillObj.bgColor, palette, true);
-            if (bg) st += `background-color:${bg};`;
-          }
-          if (fontObj) {
-            if (fontObj.name) st += `font-family:"${fontObj.name}",Calibri,Arial,sans-serif;`;
-            if (fontObj.bold) st += "font-weight:700;";
-            if (fontObj.italic) st += "font-style:italic;";
-            if (fontObj.underline) st += "text-decoration:underline;";
-            if (fontObj.strike) st += "text-decoration:line-through;";
-            if (fontObj.size) st += `font-size:${Math.round(fontObj.size * 1.333)}px;`;
-            const fg = resolveColor(fontObj.color, palette, true);
-            if (fg) st += `color:${fg};`;
-          }
-          const bt = borderCss(cell.border?.top, palette);
-          const bb = borderCss(cell.border?.bottom, palette);
-          const bl = borderCss(cell.border?.left, palette);
-          const br = borderCss(cell.border?.right, palette);
-          const grid = (showGrid && !bg) ? "1px solid #d9d9d9" : "none";
-          st += `border-top:${bt || grid};border-bottom:${bb || grid};border-left:${bl || grid};border-right:${br || grid};`;
-
-          const wrap = Boolean(alignObj.wrapText || text.includes("\n"));
-          if (alignObj.horizontal) st += `text-align:${alignObj.horizontal};`;
-          if (alignObj.vertical) st += `vertical-align:${alignObj.vertical};`;
-          if (wrap) st += "white-space:pre-wrap;word-break:break-word;";
-          if (!st.includes("text-align:")) {
-            const v = cell.value?.result !== undefined ? cell.value.result : cell.value;
-            if (typeof v === "number" || v instanceof Date) st += "text-align:right;";
-            else if (typeof v === "boolean") st += "text-align:center;";
-          }
-
-          // Allow unmerged text to overflow into empty right cells just like Excel
-          if (!wrap && text.trim() !== "" && c + sp.cs <= maxC) {
-            const nextCell = ws.getCell(r, c + sp.cs);
-            if (cellText(nextCell).trim() === "" && !mSkip[`${r},${c + sp.cs}`]) {
-              st += "overflow:visible;position:relative;z-index:2;";
-            }
-          }
-
-          cells.push({ html: renderRichHtml(cell, palette, wrap), text, rs: sp.rs, cs: sp.cs, st });
+      for (let i = 0; i < Math.min(trs.length, 6); i++) {
+        const txt = (trs[i].textContent || "").toUpperCase();
+        if (txt.includes("NAME") || txt.includes("S.NO") || txt.includes("SL") || txt.includes("SALARY") || txt.includes("SHOE")) {
+          headEnd = i;
+          break;
         }
-        const rowH = ro?.height ? Math.round(ro.height * 1.333) : 21;
-        rows.push({ h: `height:${rowH}px;`, cells });
       }
-      return { name: ws.name, rows, headEnd, colWidths, totalWidth };
+
+      return {
+        name,
+        css: sharedCss + "\n" + inlineStyles,
+        tableHtml: tbl.outerHTML,
+        headEnd
+      };
     }
 
     function applyZoom(anchor) {
       const viewer = document.getElementById("viewer");
       const sizer = document.getElementById("sizer");
-      const scaler = document.getElementById("scaler");
-      const tbl = scaler.querySelector("table");
+      const tbl = shadow.querySelector("table");
       if (!tbl) return;
 
       if (!tableW || !tableH) {
-        scaler.style.transform = "none";
-        tableW = tbl.offsetWidth;
-        tableH = tbl.offsetHeight;
+        scalerEl.style.transform = "none";
+        const rect = tbl.getBoundingClientRect();
+        tableW = Math.ceil(rect.width || tbl.offsetWidth);
+        tableH = Math.ceil(rect.height || tbl.offsetHeight);
       }
       const vw = viewer.clientWidth;
       if (!tableW || !tableH || !vw) return;
@@ -495,7 +231,7 @@
       const sw = userZoom <= 1.001 ? vw : Math.round(tableW * s);
       const sh = Math.round(tableH * s);
 
-      scaler.style.transform = `scale(${s})`;
+      scalerEl.style.transform = `scale(${s})`;
       sizer.style.width = sw + "px";
       sizer.style.height = sh + "px";
 
@@ -580,22 +316,27 @@
     })();
 
     function render() {
-      const scaler = document.getElementById("scaler"), viewer = document.getElementById("viewer"), m = models[activeIdx];
-      if (!m?.rows?.length) { scaler.innerHTML = '<div class="empty">No data found.</div>'; return; }
+      const viewer = document.getElementById("viewer");
+      const m = models[activeIdx];
+      if (!m) {
+        shadow.innerHTML = '<div style="width:100vw;padding:40px 12px;text-align:center;color:#64748b;font-size:13.5px;font-weight:600;">No data found.</div>';
+        return;
+      }
       const q = document.getElementById("searchBox").value.toLowerCase().trim();
-      const cols = m.colWidths.map(w => `<col style="width:${w}px;">`).join("");
-      let html = `<table style="width:${m.totalWidth}px;"><colgroup>${cols}</colgroup><tbody>`;
-      m.rows.forEach((r, i) => {
-        if (i > m.headEnd && q && !r.cells.some(c => c.text.toLowerCase().includes(q))) return;
-        html += `<tr${r.h ? ` style="${r.h}"` : ""}>`;
-        for (const c of r.cells) html += `<td${c.rs>1?` rowspan="${c.rs}"`:""}${c.cs>1?` colspan="${c.cs}"`:""}${c.st?` style="${c.st}"`:""}>${c.html}</td>`;
-        html += "</tr>";
-      });
-      html += "</tbody></table>";
-      if (html !== lastHtml) {
+      const key = activeIdx + "|" + m.tableHtml;
+
+      if (key !== lastKey) {
         const st = viewer.scrollTop, sl = viewer.scrollLeft;
-        scaler.innerHTML = html;
-        lastHtml = html;
+        shadow.innerHTML = `
+          <style>
+            :host { display: inline-block; background: #ffffff; }
+            ${m.css}
+            thead, .column-headers-background, .row-headers-background, .row-header-shim { display: none !important; }
+          </style>
+          <div class="ritz" dir="ltr">${m.tableHtml}</div>
+        `;
+        lastKey = key;
+        applySearch(q, m.headEnd);
         tableW = 0;
         tableH = 0;
         requestAnimationFrame(() => {
@@ -604,31 +345,61 @@
           if (userZoom > 1.01) viewer.scrollLeft = sl;
         });
       } else {
+        applySearch(q, m.headEnd);
+        tableW = 0;
+        tableH = 0;
         requestAnimationFrame(() => applyZoom(null));
       }
+    }
+
+    function applySearch(q, headEnd) {
+      const trs = shadow.querySelectorAll("tbody tr");
+      trs.forEach((tr, i) => {
+        if (i <= headEnd || !q) {
+          tr.style.display = "";
+        } else {
+          const match = (tr.textContent || "").toLowerCase().includes(q);
+          tr.style.display = match ? "" : "none";
+        }
+      });
     }
 
     async function loadData(silent) {
       const st = document.getElementById("statusText");
       if (!silent) { st.className = "status"; st.textContent = "Sync..."; }
       try {
-        const res = await fetch(`https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=xlsx&_cb=${Date.now()}`, { cache: "no-store" });
+        const res = await fetch(`https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=zip&_cb=${Date.now()}`, { cache: "no-store" });
         if (!res.ok) throw 0;
-        const wb = new ExcelJS.Workbook();
-        await wb.xlsx.load(await res.arrayBuffer());
-        const palette = extractTheme(wb);
-        const list = [];
-        for (const ws of wb.worksheets) {
-          if (ws.state === "hidden" || ws.state === "veryHidden") continue;
-          const m = buildModel(ws, palette);
-          if (m) list.push(m);
+        const zip = await JSZip.loadAsync(await res.arrayBuffer());
+
+        const cssFiles = [], htmlFiles = [];
+        zip.forEach((path, file) => {
+          if (file.dir || path.startsWith("__MACOSX")) return;
+          if (path.toLowerCase().endsWith(".css")) cssFiles.push(file);
+          else if (path.toLowerCase().endsWith(".html")) htmlFiles.push({ path, file });
+        });
+
+        let sharedCss = "";
+        for (const cf of cssFiles) {
+          sharedCss += (await cf.async("string")) + "\n";
         }
+
+        const list = [];
+        for (const hf of htmlFiles) {
+          const rawName = hf.path.split("/").pop().replace(/\.html$/i, "");
+          const htmlText = await hf.file.async("string");
+          const parsed = parseSheetHtml(htmlText, sharedCss, rawName);
+          if (parsed) list.push(parsed);
+        }
+
         if (!list.length) throw 0;
         models = list;
         if (activeIdx >= models.length) activeIdx = 0;
+
         const tabs = document.getElementById("sheetTabs");
         tabs.style.display = models.length > 1 ? "flex" : "none";
-        tabs.innerHTML = models.map((x, i) => `<button class="tab ${i===activeIdx?"active":""}" onclick="activeIdx=${i};userZoom=1;lastHtml='';render();loadData(true);">${esc(x.name, false)}</button>`).join("");
+        tabs.innerHTML = models.map((x, i) => `<button class="tab ${i===activeIdx?"active":""}" onclick="activeIdx=${i};userZoom=1;lastKey='';render();loadData(true);">${esc(x.name)}</button>`).join("");
+
         render();
         st.className = "status";
         st.textContent = "Live";
@@ -638,7 +409,7 @@
     }
 
     function downloadExcel() { window.location.href = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=xlsx`; }
-    document.getElementById("searchBox").addEventListener("input", () => { lastHtml = ""; render(); });
+    document.getElementById("searchBox").addEventListener("input", () => render());
     window.addEventListener("resize", () => { tableW = 0; tableH = 0; applyZoom(null); });
     document.addEventListener("visibilitychange", () => { if (!document.hidden) loadData(true); });
     loadData(false);
