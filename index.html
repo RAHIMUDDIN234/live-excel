@@ -134,17 +134,15 @@
     }
     table {
       border-collapse: collapse;
-      table-layout: fixed;
       font-size: 14.67px;
       color: #000000;
       background: #ffffff;
     }
     td {
-      padding: 2px 5px;
+      padding: 2px 6px;
       vertical-align: middle;
       white-space: nowrap;
-      overflow: hidden;
-      line-height: 1.22;
+      line-height: 1.25;
     }
     .empty {
       width: 100vw;
@@ -243,7 +241,7 @@
     function isDarkHex(hex) {
       if (!hex || !hex.startsWith("#") || hex.length < 7) return false;
       const r = parseInt(hex.slice(1,3), 16), g = parseInt(hex.slice(3,5), 16), b = parseInt(hex.slice(5,7), 16);
-      return (r * 299 + g * 587 + b * 114) / 1000 < 125;
+      return (r * 299 + g * 587 + b * 114) / 1000 < 140;
     }
 
     function borderCss(s, palette) {
@@ -292,7 +290,7 @@
       return typeof v === "number" ? fmtNum(v, fmt) : String(v);
     }
 
-    function renderRichHtml(cell, palette, wrap) {
+    function renderRichHtml(cell, palette, wrap, bg) {
       const v = cell?.value;
       if (v && typeof v === "object" && Array.isArray(v.richText)) {
         return v.richText.map(part => {
@@ -305,7 +303,8 @@
             if (f.underline) s += "text-decoration:underline;";
             if (f.strike) s += "text-decoration:line-through;";
             if (f.size) s += `font-size:${Math.round(f.size * 1.333)}px;`;
-            const c = resolveColor(f.color, palette, true);
+            let c = resolveColor(f.color, palette, true);
+            if ((!c || c === "#000000") && bg && isDarkHex(bg)) c = "#FFFFFF";
             if (c) s += `color:${c};`;
           }
           const t = esc(part.text || "", wrap);
@@ -317,34 +316,6 @@
 
     function colNum(l) { let n = 0; for (let i = 0; i < l.length; i++) n = n * 26 + (l.charCodeAt(i) - 64); return n; }
 
-    function collectMerges(ws) {
-      const list = [];
-      const seen = new Set();
-      function addRange(sR, sC, eR, eC) {
-        if (!sR || !sC || !eR || !eC) return;
-        const r1 = Math.min(sR, eR), r2 = Math.max(sR, eR);
-        const c1 = Math.min(sC, eC), c2 = Math.max(sC, eC);
-        const key = `${r1},${c1}:${r2},${c2}`;
-        if (seen.has(key)) return;
-        seen.add(key);
-        list.push({ r1, c1, r2, c2 });
-      }
-      for (const s of (ws.model?.merges || [])) {
-        const [a, b] = String(s).split(":");
-        const m1 = a?.match(/^([A-Z]+)(\d+)$/i), m2 = (b || a)?.match(/^([A-Z]+)(\d+)$/i);
-        if (m1 && m2) addRange(+m1[2], colNum(m1[1].toUpperCase()), +m2[2], colNum(m2[1].toUpperCase()));
-      }
-      if (ws._merges && typeof ws._merges === "object") {
-        for (const m of Object.values(ws._merges)) {
-          const md = m?.model || m;
-          if (md && md.top && md.left && md.bottom && md.right) {
-            addRange(md.top, md.left, md.bottom, md.right);
-          }
-        }
-      }
-      return list;
-    }
-
     function buildModel(ws, palette) {
       let maxR = 0, maxC = 0;
       ws.eachRow({ includeEmpty: false }, (row, r) => {
@@ -352,7 +323,7 @@
           const hasText = cellText(cell).trim() !== "";
           const hasFill = cell.fill?.type === "pattern" && cell.fill.pattern !== "none" && resolveColor(cell.fill.fgColor, palette, true);
           const hasBorder = cell.border && (cell.border.top?.style || cell.border.bottom?.style || cell.border.left?.style || cell.border.right?.style);
-          if (hasText || hasFill || hasBorder) {
+          if (hasText || hasFill || hasBorder || cell.isMerged) {
             if (r > maxR) maxR = r;
             if (c > maxC) maxC = c;
           }
@@ -360,20 +331,58 @@
       });
       if (!maxR || !maxC) return null;
 
-      const mStart = {}, mSkip = {};
-      for (const mg of collectMerges(ws)) {
-        if (mg.r1 > maxR && mg.r2 > maxR) continue;
-        if (mg.r2 > maxR) maxR = mg.r2;
-        if (mg.c2 > maxC) maxC = mg.c2;
-        mStart[`${mg.r1},${mg.c1}`] = { rs: mg.r2 - mg.r1 + 1, cs: mg.c2 - mg.c1 + 1 };
-        for (let r = mg.r1; r <= mg.r2; r++) {
-          for (let c = mg.c1; c <= mg.c2; c++) {
-            if (r !== mg.r1 || c !== mg.c1) mSkip[`${r},${c}`] = true;
+      // Exact merge detection using ExcelJS cell.isMerged + cell.master
+      const groups = new Map();
+      for (let r = 1; r <= maxR; r++) {
+        for (let c = 1; c <= maxC; c++) {
+          const cell = ws.getCell(r, c);
+          if (cell.isMerged && cell.master) {
+            const mr = cell.master.row, mc = cell.master.col;
+            const key = `${mr},${mc}`;
+            if (!groups.has(key)) groups.set(key, { r1: mr, c1: mc, r2: mr, c2: mc });
+            const g = groups.get(key);
+            if (r < g.r1) g.r1 = r;
+            if (c < g.c1) g.c1 = c;
+            if (r > g.r2) g.r2 = r;
+            if (c > g.c2) g.c2 = c;
           }
         }
       }
 
-      // Support Excel "Center Across Selection" (centerContinuous)
+      // Also read ws.model.merges / ws._merges as backup
+      const rawMerges = [...(ws.model?.merges || [])];
+      if (ws._merges && typeof ws._merges === "object") {
+        for (const m of Object.values(ws._merges)) {
+          const md = m?.model || m;
+          if (md?.top && md?.left && md?.bottom && md?.right) {
+            const key = `${md.top},${md.left}`;
+            if (!groups.has(key)) groups.set(key, { r1: md.top, c1: md.left, r2: md.bottom, c2: md.right });
+          }
+        }
+      }
+      for (const s of rawMerges) {
+        const [a, b] = String(s).split(":");
+        const m1 = a?.match(/^([A-Z]+)(\d+)$/i), m2 = (b || a)?.match(/^([A-Z]+)(\d+)$/i);
+        if (m1 && m2) {
+          const r1 = +m1[2], c1 = colNum(m1[1].toUpperCase()), r2 = +m2[2], c2 = colNum(m2[1].toUpperCase());
+          const key = `${r1},${c1}`;
+          if (!groups.has(key)) groups.set(key, { r1, c1, r2, c2 });
+        }
+      }
+
+      const mStart = {}, mSkip = {};
+      for (const g of groups.values()) {
+        if (g.r2 > maxR) maxR = g.r2;
+        if (g.c2 > maxC) maxC = g.c2;
+        mStart[`${g.r1},${g.c1}`] = { rs: g.r2 - g.r1 + 1, cs: g.c2 - g.c1 + 1 };
+        for (let r = g.r1; r <= g.r2; r++) {
+          for (let c = g.c1; c <= g.c2; c++) {
+            if (r !== g.r1 || c !== g.c1) mSkip[`${r},${c}`] = true;
+          }
+        }
+      }
+
+      // Support Center Across Selection
       for (let r = 1; r <= maxR; r++) {
         for (let c = 1; c <= maxC; c++) {
           if (mSkip[`${r},${c}`] || mStart[`${r},${c}`]) continue;
@@ -398,12 +407,25 @@
         if (txt.includes("NAME") || txt.includes("S.NO") || txt.includes("SL") || txt.includes("SALARY") || txt.includes("SHOE")) { headEnd = r - 1; break; }
       }
 
+      // Calculate exact column widths so no text ever gets clipped
       const colWidths = [];
       for (let c = 1; c <= maxC; c++) {
         const cm = ws.getColumn(c);
         if (cm?.hidden) continue;
-        const w = cm?.width ? Math.round(cm.width * 7.5 + 5) : 68;
-        colWidths.push(Math.max(w, 26));
+        let w = cm?.width ? Math.round(cm.width * 7.8 + 8) : 64;
+        for (let r = 1; r <= maxR; r++) {
+          const sp = mStart[`${r},${c}`];
+          if (mSkip[`${r},${c}`] || (sp && sp.cs > 1)) continue;
+          const cell = ws.getCell(r, c);
+          if (cell.alignment?.wrapText) continue;
+          const txt = cellText(cell);
+          if (!txt) continue;
+          const fs = cell.font?.size || 11;
+          const boldMult = cell.font?.bold ? 1.08 : 1;
+          const needed = Math.ceil(txt.length * (fs * 0.68) * boldMult + 14);
+          if (needed > w && needed <= 260) w = needed;
+        }
+        colWidths.push(Math.max(w, 30));
       }
       const totalWidth = colWidths.reduce((a, b) => a + b, 0);
 
@@ -435,7 +457,7 @@
             if (fontObj.strike) st += "text-decoration:line-through;";
             if (fontObj.size) st += `font-size:${Math.round(fontObj.size * 1.333)}px;`;
             let fg = resolveColor(fontObj.color, palette, true);
-            if (!fg && bg && isDarkHex(bg)) fg = "#FFFFFF";
+            if ((!fg || fg === "#000000") && bg && isDarkHex(bg)) fg = "#FFFFFF";
             if (fg) st += `color:${fg};`;
           }
           const bt = borderCss(cell.border?.top, palette);
@@ -453,19 +475,12 @@
           if (!st.includes("text-align:")) {
             const v = cell.value?.result !== undefined ? cell.value.result : cell.value;
             if (typeof v === "number" || v instanceof Date) st += "text-align:right;";
-            else if (typeof v === "boolean") st += "text-align:center;";
+            else if (typeof v === "boolean" || sp.cs > 1) st += "text-align:center;";
           }
 
-          if (!wrap && sp.cs === 1 && !st.includes("text-align:center") && !st.includes("text-align:right") && text.trim() !== "" && c + 1 <= maxC) {
-            const nextCell = ws.getCell(r, c + 1);
-            if (cellText(nextCell).trim() === "" && !mSkip[`${r},${c + 1}`]) {
-              st += "overflow:visible;position:relative;z-index:2;";
-            }
-          }
-
-          cells.push({ html: renderRichHtml(cell, palette, wrap), text, rs: sp.rs, cs: sp.cs, st });
+          cells.push({ html: renderRichHtml(cell, palette, wrap, bg), text, rs: sp.rs, cs: sp.cs, st });
         }
-        const rowH = ro?.height ? Math.round(ro.height * 1.333) : 21;
+        const rowH = ro?.height ? Math.round(ro.height * 1.35) : 22;
         rows.push({ h: `height:${rowH}px;`, cells });
       }
       return { name: ws.name, rows, headEnd, colWidths, totalWidth };
