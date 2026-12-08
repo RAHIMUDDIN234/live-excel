@@ -4,33 +4,39 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Live Excel Sheet</title>
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <style>
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { margin: 0; padding: 14px; background: #f3f4f6; color: #111827; }
-    .container { max-width: 1100px; margin: 0 auto; background: #ffffff; border-radius: 14px; padding: 18px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06); }
-    .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
-    h1 { margin: 0; font-size: 1.35rem; font-weight: 700; color: #111827; }
+    * { box-sizing: border-box; font-family: Calibri, "Segoe UI", Arial, sans-serif; }
+    body { margin: 0; padding: 10px; background: #f1f5f9; color: #111827; }
+    .container { max-width: 1200px; margin: 0 auto; background: #ffffff; border-radius: 10px; padding: 14px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06); }
+    .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+    h1 { margin: 0; font-size: 1.2rem; font-weight: 700; color: #111827; }
     .actions { display: flex; gap: 8px; flex-wrap: wrap; }
-    .btn-download { background: #16a34a; color: #fff; border: none; cursor: pointer; padding: 10px 16px; border-radius: 8px; font-weight: 600; font-size: 0.95rem; }
-    .btn-refresh { background: #e5e7eb; color: #111827; border: none; cursor: pointer; padding: 10px 14px; border-radius: 8px; font-weight: 600; font-size: 0.9rem; }
-    .toolbar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; align-items: center; }
-    #searchBox { flex: 1; min-width: 210px; padding: 10px 14px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 0.95rem; outline: none; }
-    .status { font-size: 0.85rem; color: #4b5563; font-weight: 500; }
+    .btn-download { background: #15803d; color: #fff; border: none; cursor: pointer; padding: 9px 14px; border-radius: 6px; font-weight: 600; font-size: 0.9rem; }
+    .btn-refresh { background: #e2e8f0; color: #1e293b; border: none; cursor: pointer; padding: 9px 12px; border-radius: 6px; font-weight: 600; font-size: 0.88rem; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; align-items: center; }
+    #searchBox { flex: 1; min-width: 190px; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.9rem; outline: none; }
+    #searchBox:focus { border-color: #15803d; }
+    .status { font-size: 0.82rem; color: #475569; font-weight: 600; }
     .status.live { color: #15803d; }
     .status.error { color: #dc2626; }
-    .table-wrap { overflow-x: auto; border: 1px solid #e5e7eb; border-radius: 10px; }
-    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.9rem; }
-    th { background: #f8fafc; font-weight: 700; color: #1e293b; border-bottom: 2px solid #cbd5e1; }
-    th, td { padding: 10px 12px; border-bottom: 1px solid #e5e7eb; border-right: 1px solid #f1f5f9; white-space: nowrap; }
-    tr:nth-child(even) td { background: #f9fafb; }
-    .empty { padding: 32px 16px; text-align: center; color: #6b7280; font-size: 0.95rem; }
+    .table-wrap { overflow: auto; max-height: 75vh; border: 1px solid #94a3b8; background: #ffffff; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    thead { position: sticky; top: 0; z-index: 2; }
+    th, td { border: 1px solid #cbd5e1; padding: 6px 9px; vertical-align: middle; }
+    tr.banner-row th { background: #f8fafc; color: #0f172a; font-size: 14px; font-weight: 700; text-align: center; padding: 8px 10px; border-bottom: 1px solid #94a3b8; }
+    tr.col-header th { background: #e2efda; color: #111827; font-weight: 700; text-align: center; white-space: normal; min-width: 52px; max-width: 180px; border-bottom: 2px solid #94a3b8; }
+    tbody td { background: #ffffff; color: #111827; white-space: nowrap; }
+    tbody tr:hover td { background: #f0fdf4; }
+    td.num-center { text-align: center; }
+    td.num-right { text-align: right; font-variant-numeric: tabular-nums; }
+    td.text-left { text-align: left; }
+    .empty { padding: 28px 14px; text-align: center; color: #64748b; font-size: 0.92rem; }
   </style>
 </head>
 <body>
   <div class="container">
     <div class="header">
-      <h1>Live Sheet Data</h1>
+      <h1>Live Excel Sheet</h1>
       <div class="actions">
         <button class="btn-refresh" onclick="loadData()">Refresh</button>
         <button class="btn-download" onclick="downloadExcel()">Download Excel (.xlsx)</button>
@@ -50,11 +56,13 @@
     const CSV_SOURCES = [
       `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&gid=694096977`,
       `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv`,
-      "https://docs.google.com/spreadsheets/d/e/2PACX-1vSXhA0ECzj9qWDzLQb9EtMhWWtvPC2RYqkrW4sU3T2D07Gi_4lbtTu8eWjv_dA21ycsSIqZRI7vd-f_/pub?gid=694096977&single=true&output=csv"
+      `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv`
     ];
 
     let allRows = [];
-    let headerRowIndex = 0;
+    let totalCols = 0;
+    let bannerEndIndex = 0;
+    let colHeaderIndex = 0;
 
     function parseCSV(text) {
       const rows = [];
@@ -73,33 +81,77 @@
       return rows.filter(r => r.some(c => c.trim() !== ""));
     }
 
-    function detectHeaderIndex(rows) {
-      for (let i = 0; i < Math.min(rows.length, 5); i++) {
-        const joined = rows[i].join(" ").toUpperCase();
-        if (joined.includes("S.NO") || joined.includes("NAME") || joined.includes("SL")) return i;
+    function analyzeStructure(rows) {
+      let lastCol = 0;
+      for (const r of rows) {
+        for (let c = r.length - 1; c >= 0; c--) {
+          if (r[c] && r[c].trim() !== "") {
+            if (c > lastCol) lastCol = c;
+            break;
+          }
+        }
       }
-      return 0;
+      totalCols = lastCol + 1;
+
+      let idx = 0;
+      if (totalCols >= 3) {
+        while (idx < Math.min(rows.length - 1, 5)) {
+          const nonEmpty = rows[idx].filter(c => c && c.trim() !== "");
+          if (nonEmpty.length === 1) {
+            idx++;
+          } else {
+            break;
+          }
+        }
+      }
+      bannerEndIndex = idx;
+      colHeaderIndex = idx;
     }
 
-    function renderTable(rows) {
+    function getCellClass(val, colIndex) {
+      const v = val.trim();
+      if (!v) return "text-left";
+      if (/^-?\d+(\.\d+)?$/.test(v.replace(/,/g, ""))) {
+        return colIndex === 0 && v.length <= 4 ? "num-center" : "num-right";
+      }
+      return "text-left";
+    }
+
+    function renderTable(dataRows) {
       const container = document.getElementById("tableContainer");
-      if (!rows || rows.length === 0) {
+      if (!allRows || allRows.length === 0) {
         container.innerHTML = '<div class="empty">No data found in sheet yet.</div>';
         return;
       }
-      const maxCols = rows.reduce((m, r) => Math.max(m, r.length), 0);
+
       let html = "<table><thead>";
-      for (let i = 0; i <= headerRowIndex && i < rows.length; i++) {
-        html += "<tr>";
-        for (let c = 0; c < maxCols; c++) html += `<th>${escapeHtml(rows[i][c] || "")}</th>`;
+      for (let i = 0; i < bannerEndIndex; i++) {
+        const title = allRows[i].find(c => c && c.trim() !== "") || "";
+        html += `<tr class="banner-row"><th colspan="${totalCols}">${escapeHtml(title)}</th></tr>`;
+      }
+
+      if (colHeaderIndex < allRows.length) {
+        html += '<tr class="col-header">';
+        for (let c = 0; c < totalCols; c++) {
+          html += `<th>${escapeHtml(allRows[colHeaderIndex][c] || "")}</th>`;
+        }
         html += "</tr>";
       }
       html += "</thead><tbody>";
-      for (let i = headerRowIndex + 1; i < rows.length; i++) {
-        html += "<tr>";
-        for (let c = 0; c < maxCols; c++) html += `<td>${escapeHtml(rows[i][c] || "")}</td>`;
-        html += "</tr>";
+
+      if (dataRows.length === 0) {
+        html += `<tr><td colspan="${totalCols}" class="empty">No matching records found.</td></tr>`;
+      } else {
+        for (const r of dataRows) {
+          html += "<tr>";
+          for (let c = 0; c < totalCols; c++) {
+            const val = r[c] || "";
+            html += `<td class="${getCellClass(val, c)}">${escapeHtml(val)}</td>`;
+          }
+          html += "</tr>";
+        }
       }
+
       html += "</tbody></table>";
       container.innerHTML = html;
     }
@@ -112,7 +164,8 @@
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), ms);
       try {
-        const res = await fetch(url + "&_cb=" + Date.now(), { signal: controller.signal });
+        const sep = url.includes("?") ? "&" : "?";
+        const res = await fetch(url + sep + "_cb=" + Date.now(), { signal: controller.signal });
         clearTimeout(timer);
         if (!res.ok) throw new Error("HTTP " + res.status);
         const text = await res.text();
@@ -135,7 +188,7 @@
           const parsed = parseCSV(text);
           if (parsed && parsed.length > 0) {
             allRows = parsed;
-            headerRowIndex = detectHeaderIndex(allRows);
+            analyzeStructure(allRows);
             applySearchFilter();
             statusEl.className = "status live";
             statusEl.textContent = "Live • Auto-synced";
@@ -150,21 +203,17 @@
 
     function applySearchFilter() {
       const q = document.getElementById("searchBox").value.toLowerCase().trim();
-      if (!q || allRows.length <= headerRowIndex + 1) { renderTable(allRows); return; }
-      const topHeaders = allRows.slice(0, headerRowIndex + 1);
-      const dataRows = allRows.slice(headerRowIndex + 1).filter(r => r.some(c => c.toLowerCase().includes(q)));
-      renderTable([...topHeaders, ...dataRows]);
+      const bodyRows = allRows.slice(colHeaderIndex + 1);
+      if (!q) {
+        renderTable(bodyRows);
+        return;
+      }
+      const filtered = bodyRows.filter(r => r.some(c => c.toLowerCase().includes(q)));
+      renderTable(filtered);
     }
 
     function downloadExcel() {
-      if (allRows && allRows.length > 0 && typeof XLSX !== "undefined") {
-        const wb = XLSX.utils.book_new();
-        const ws = XLSX.utils.aoa_to_sheet(allRows);
-        XLSX.utils.book_append_sheet(wb, ws, "Sheet1");
-        XLSX.writeFile(wb, "Live_Sheet_Data.xlsx");
-      } else {
-        window.location.href = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=xlsx`;
-      }
+      window.location.href = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=xlsx`;
     }
 
     document.getElementById("searchBox").addEventListener("input", applySearchFilter);
