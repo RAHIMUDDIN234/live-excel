@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "Barzel Live Excel",
+  "short_name": "Live Excel",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#15803d",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%2315803d'/%3E%3Crect x='96' y='112' width='320' height='288' rx='24' fill='%23ffffff'/%3E%3Cpath d='M96 184h320M96 256h320M96 328h320M208 112v288' stroke='%2315803d' stroke-width='20'/%3E%3C/svg%3E",
+      "sizes": "512x512",
+      "type": "image/svg+xml"
+    }
+  ]
+}
